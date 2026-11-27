@@ -8,6 +8,9 @@ import { listProfiles, saveProfile, type CalibrationProfile } from './calibratio
 /** Where the colour picker sits on a saved photo, as fractions: x of width, y of height, r (radius) of width. */
 export interface PhotoPick { x: number; y: number; r: number }
 
+/** The season this photo colour was judged against (chosen by the user, possibly via a saved person). */
+export interface SeasonTarget { id: SubSeasonId; name: string; match: MatchLabel; index: number; clothing: ClothingVerdict; person?: string }
+
 export interface SavedSample {
   id: string;
   createdAt: number;
@@ -34,6 +37,7 @@ export interface SavedSample {
   photo?: string;               // small JPEG data URL (<= 480 px) of what was on screen, sampled spot ringed
   category?: ItemCategory;
   camera?: 'rear' | 'front';    // which camera took the reading
+  target?: SeasonTarget;        // season (or person's season) the user chose to judge this colour against
   pick?: PhotoPick;             // picker position on `photo`; photos with a pick are stored clean (no ring drawn in)
 }
 

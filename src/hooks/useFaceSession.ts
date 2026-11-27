@@ -67,11 +67,13 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
   const [hairlineMoved, setHairlineMoved] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [personName, setPersonName] = useState('');
+  const [seasonOverride, setSeasonOverride] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const reset = useCallback(() => {
     setPhoto(null); setPoints(null); setLandmarks(null); setPose(null); setLines(null); setDetected(null);
-    setCurrentId(null); setDrape(NO_DRAPE); setBrowOverrides({}); setHairlineMoved(false); setStatus(null);
+    setCurrentId(null); setDrape(NO_DRAPE); setBrowOverrides({}); setHairlineMoved(false); setStatus(null); setPersonName(''); setSeasonOverride(null);
   }, []);
 
   const open = useCallback(async (src: string, preset?: SavedAnalysis) => {
@@ -82,7 +84,7 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
       if (preset) {
         const k = c.width / preset.width;
         const sc = (p: Pt) => ({ x: p.x * k, y: p.y * k });
-        setPoints(preset.points); setUseWhite(preset.useWhite); setDrape(preset.drape); setBrowStyle(preset.browStyle); setCurrentId(preset.id);
+        setPoints(preset.points); setUseWhite(preset.useWhite); setDrape(preset.drape); setBrowStyle(preset.browStyle); setCurrentId(preset.id); setPersonName(preset.name); setSeasonOverride(preset.seasonOverride ?? null);
         const lm = preset.landmarks;
         const L = lm ? Array.from({ length: lm.length / 2 }, (_, i) => ({ x: lm[2 * i] * k, y: lm[2 * i + 1] * k })) : null;
         setLandmarks(L); setPose(preset.pose ?? null); setBrowOverrides(preset.browOverrides ?? {});
@@ -96,7 +98,7 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
         setStatus(null);
         return;
       }
-      setCurrentId(null); setDrape(NO_DRAPE); setLandmarks(null); setPose(null); setLines(null); setDetected(null);
+      setCurrentId(null); setPersonName(''); setSeasonOverride(null); setDrape(NO_DRAPE); setLandmarks(null); setPose(null); setLines(null); setDetected(null);
       setPoints(defaultPoints(c.width, c.height));
       setStatus('Finding your face on the device…');
       try {
@@ -141,7 +143,7 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
     const d = detectEdges(landmarks, pixelFn(photo)); setDetected(d); setLines(initialLines(landmarks, d)); setHairlineMoved(false);
   }, [landmarks, photo]);
 
-  const save = useCallback(async () => {
+  const save = useCallback(async (asNew = false) => {
     if (!photo || !points || !colour) return null;
     setSaving(true);
     const k = Math.min(1, 900 / Math.max(photo.width, photo.height));
@@ -152,11 +154,11 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
     const now = Date.now();
     const scaleOv: BrowOverrides = Object.fromEntries(Object.entries(browOverrides).map(([side, o]) => [side, Object.fromEntries(Object.entries(o ?? {}).map(([kk, v]) => [kk, (v as number) * k]))])) as BrowOverrides;
     const rec: SavedAnalysis = {
-      id: currentId ?? uid(), createdAt: saved.find((s) => s.id === currentId)?.createdAt ?? now, updatedAt: now,
-      name: `Analysis ${new Date(now).toLocaleDateString()}`, photo: c.toDataURL('image/jpeg', 0.82), width: c.width, height: c.height,
+      id: !asNew && currentId ? currentId : uid(), createdAt: !asNew ? saved.find((s) => s.id === currentId)?.createdAt ?? now : now, updatedAt: now,
+      name: personName.trim() || (!asNew ? saved.find((s) => s.id === currentId)?.name : undefined) || `Person ${saved.length + 1}`, photo: c.toDataURL('image/jpeg', 0.82), width: c.width, height: c.height,
       points: scalePts, useWhite, landmarks: landmarks ? landmarks.flatMap((p) => [p.x * k, p.y * k]) : null, browStyle, drape,
-      summary: { topSeason: colour.ranking[0].name, topSeasonId: colour.ranking[0].id, confidence: colour.confidence, dominant: colour.dominant, secondary: colour.secondary, combinedTop: combined?.[0].name },
-      pose, browOverrides: scaleOv,
+      summary: { topSeason: colour.ranking[0].name, topSeasonId: colour.ranking[0].id, combinedTopId: combined?.[0].id, confidence: colour.confidence, dominant: colour.dominant, secondary: colour.secondary, combinedTop: combined?.[0].name },
+      pose, browOverrides: scaleOv, ...(seasonOverride ? { seasonOverride } : {}),
       ...(proportions && lines ? {
         proportions: {
           lines: Object.fromEntries(Object.entries(lines).map(([key, p]) => [key, sc(p)])) as Record<LineKey, Pt>,
@@ -168,12 +170,12 @@ export function useFaceSession(profile: FaceProfile, saved: SavedAnalysis[], per
       } : {}),
     };
     try { await persist(rec); setCurrentId(rec.id); return rec; } finally { setSaving(false); }
-  }, [photo, points, colour, combined, landmarks, useWhite, browStyle, drape, pose, browOverrides, proportions, lines, hairlineEstimated, profile, currentId, saved, persist]);
+  }, [photo, points, colour, combined, landmarks, useWhite, browStyle, drape, pose, browOverrides, proportions, lines, hairlineEstimated, profile, currentId, saved, persist, personName, seasonOverride]);
 
   return {
     photo, points, setPoints, landmarks, pose, status, busy, useWhite, setUseWhite, drape, setDrape, browStyle, setBrowStyle,
     browOverrides, setBrowOverrides, lines, moveLine, resetLines, detected, hairlineEstimated, currentId, saving,
-    colour, combined, proportions, open, openFile, reset, save,
+    colour, combined, proportions, personName, setPersonName, seasonOverride, setSeasonOverride, open, openFile, reset, save,
   };
 }
 export type FaceSession = ReturnType<typeof useFaceSession>;

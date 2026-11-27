@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { FaceSession } from '../hooks/useFaceSession';
 import type { SavedAnalysis } from '../storage/analyses';
 import { styleTips, type FaceProfile, type Tip } from '../engine/faceStyling';
+import { PersonBar } from './PersonBar';
 import { PhotoPicker } from './PhotoPicker';
 import { ProportionOverlay } from './ProportionOverlay';
 import { BrowStudio } from './BrowStudio';
@@ -35,10 +36,9 @@ export function FaceStudio({ session: s, saved, onDelete, signedIn, onSaved, pro
   return (
     <section className="selfie">
       <div className="row gap">
-        <button className="btn" onClick={s.reset}>← New photo</button>
-        <button className="btn btn--primary" style={{ flex: 1 }} onClick={async () => { if (await s.save()) onSaved(); }} disabled={!s.colour || s.saving}>
-          {s.saving ? 'Saving…' : s.currentId ? 'Update saved analysis' : 'Save analysis'}</button>
+        <button className="btn" onClick={s.reset}>← Add another person / new photo</button>
       </div>
+      <PersonBar session={s} onSaved={onSaved} />
       {s.status && <p className="small muted" role="status">{s.status}</p>}
 
       <div className="seg" role="group" aria-label="Section">

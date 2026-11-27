@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaveSheet, type SaveDraft } from './components/SaveSheet';
 import { useCamera } from './hooks/useCamera';
-import { CameraView, type CaptureShot, type CurrentSample, type SizeKey } from './components/CameraView';
+import { CameraView, type CaptureShot, type CurrentSample, SIZE_RADIUS, type SizeKey } from './components/CameraView';
 import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
 import { CalibrationPanel } from './components/CalibrationPanel';
@@ -41,7 +41,7 @@ export default function App() {
   const [scanMode, setScanMode] = useState<ScanMode>('camera');
   const [savedMode, setSavedMode] = useState<SavedMode>('colours');
   const [faceProfile, setFaceProfile] = useState<FaceProfile>(DEFAULT_PROFILE);
-  const [size, setSize] = useState<SizeKey>('M');
+  const [radius, setRadius] = useState<number>(SIZE_RADIUS.M);
   const [current, setCurrent] = useState<CurrentSample | null>(null);
   const [basis, setBasis] = useState<'corrected' | 'raw'>('corrected');
   const [profiles, setProfiles] = useState<CalibrationProfile[]>([]);
@@ -75,7 +75,7 @@ export default function App() {
         const pr = p.find((x) => x.id === a);
         if (pr) { setActiveId(pr.id); setDraft({ ...pr.settings }); }
         setBasis(await getSetting('basis', 'corrected'));
-        setSize(await getSetting('size', 'M'));
+        { const r = await getSetting<number | null>('radiusPx', null); setRadius(r ?? SIZE_RADIUS[await getSetting<SizeKey>('size', 'M')]); }
         setLastCategory(await getSetting<ItemCategory | null>('lastCategory', null));
         setFaceProfile({ ...DEFAULT_PROFILE, ...(await getSetting<Partial<FaceProfile>>('faceProfile', {})) });
       } catch { setStorageOk(false); }
@@ -246,7 +246,7 @@ export default function App() {
         )}
         {tab === 'scan' && scanMode === 'camera' && (
           <>
-            <CameraView camera={camera} onSample={onSample} size={size} onSize={(s) => { setSize(s); setSetting('size', s); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} />
+            <CameraView camera={camera} onSample={onSample} radius={radius} onRadius={(r) => { setRadius(r); setSetting('radiusPx', r); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} />
             {measured ? (
               <>
                 <ColourResult analysis={measured.analysis} rawHex={measured.rawHex} correctedHex={measured.correctedHex} basis={basis}
@@ -276,7 +276,7 @@ export default function App() {
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
           <>
-            <CameraView camera={camera} onSample={onSample} size={size} onSize={setSize} compact previewHex={measured?.correctedHex} seasonChip={seasonChip} />
+            <CameraView camera={camera} onSample={onSample} radius={radius} onRadius={setRadius} compact previewHex={measured?.correctedHex} seasonChip={seasonChip} />
             <CalibrationPanel sampleSrgb={current?.srgb ?? null} profiles={profiles} activeId={activeId} onActivate={activate}
               onSaveProfile={persistProfile} onCreateProfile={createProfile} onDeleteProfile={removeProfile} draft={draft} setDraft={setDraft} />
           </>
@@ -296,7 +296,7 @@ export default function App() {
           }} />
       )}
       {editor && (
-        <PhotoEditor sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId} onCancel={() => setEditor(null)}
+        <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId} onCancel={() => setEditor(null)}
           onSave={async (v) => {
             setEditor(null);
             if (editor.sample) { await updateSample(v); say('Picker updated'); return; }

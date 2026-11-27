@@ -371,3 +371,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 /* Inside the flex-column sheet, never let photos collapse */
 .pe__stage, .shot, .shot__wrap, .capture, .capture__imgwrap { flex: none; }
 .pe__canvas, .capture__full { min-height: 1px; }
+
+/* Sticky add-photo bar, circle-size slider, person bar */
+.addbar { position: sticky; top: calc(env(safe-area-inset-top) + 56px); z-index: 15; padding: 6px 0 8px; margin-bottom: 4px; background: linear-gradient(var(--bg) 70%, transparent); }
+.sizeslider { display: flex; align-items: center; gap: 8px; flex: 1 1 140px; min-width: 130px; }
+.sizeslider input { flex: 1; }
+.personbar { display: flex; flex-direction: column; gap: 10px; }

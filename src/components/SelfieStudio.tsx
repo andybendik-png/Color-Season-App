@@ -5,6 +5,7 @@ import type { FaceSession } from '../hooks/useFaceSession';
 import type { SavedAnalysis } from '../storage/analyses';
 import { PhotoMarkers } from './PhotoMarkers';
 import { DrapeTest } from './DrapeTest';
+import { PersonBar } from './PersonBar';
 import { PhotoPicker } from './PhotoPicker';
 import { fmt } from './format';
 
@@ -27,10 +28,9 @@ export function SelfieStudio({ session: s, saved, onDelete, signedIn, onSaved }:
   return (
     <section className="selfie">
       <div className="row gap">
-        <button className="btn" onClick={s.reset}>← New photo</button>
-        <button className="btn btn--primary" style={{ flex: 1 }} onClick={async () => { if (await s.save()) onSaved(); }} disabled={!s.colour || s.saving}>
-          {s.saving ? 'Saving…' : s.currentId ? 'Update saved analysis' : 'Save analysis'}</button>
+        <button className="btn" onClick={s.reset}>← Add another person / new photo</button>
       </div>
+      <PersonBar session={s} onSaved={onSaved} />
       {s.status && <p className="small muted" role="status">{s.status}</p>}
       <PhotoMarkers canvas={s.photo} points={points} showWhite={s.useWhite} onChange={(k, p) => s.setPoints((prev) => (prev ? { ...prev, [k]: p } : prev))} />
       <label className="check"><input type="checkbox" checked={s.useWhite} onChange={(e) => s.setUseWhite(e.target.checked)} /> There's something white in the photo (paper, white top). Drag the “White” point onto it.</label>

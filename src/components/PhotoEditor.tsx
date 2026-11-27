@@ -3,18 +3,21 @@ import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from '.
 import { srgbToHex, hexToSrgb } from '../engine/colourConversion';
 import { samplePoint } from '../hooks/useColourSampling';
 import { sampleFields } from '../engine/sampleFields';
+import { analyseHex } from '../engine/seasonalMatching';
+import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
+import type { SavedAnalysis } from '../storage/analyses';
 import { ITEM_CATEGORIES, type ItemCategory, type PhotoPick, type SavedSample } from '../storage/colourHistory';
 import type { CalibrationProfile } from '../storage/calibrationProfiles';
 import { Slider, SLIDERS } from './CalibrationPanel';
 import { PhotoRing } from './PhotoRing';
 
 export const PICK_RADIUS: Record<'S' | 'M' | 'L', number> = { S: 0.033, M: 0.072, L: 0.133 };
-const nearestSize = (r: number) => (Object.entries(PICK_RADIUS) as ['S' | 'M' | 'L', number][]).reduce((b, e) => (Math.abs(e[1] - r) < Math.abs(PICK_RADIUS[b] - r) ? e[0] : b), 'M' as 'S' | 'M' | 'L');
 
 interface Props {
   /** Existing sample being edited, or null when `photo` is a fresh upload. */
   sample: SavedSample | null;
   photo: string;
+  people: SavedAnalysis[];
   profiles: CalibrationProfile[];
   activeId: string | null;
   onSave: (s: SavedSample) => void;
@@ -22,7 +25,7 @@ interface Props {
 }
 
 /** Move the colour picker on a saved or uploaded photo, with the same correction controls as the live scanner. */
-export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCancel }: Props) {
+export function PhotoEditor({ people, sample, photo, profiles, activeId, onSave, onCancel }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [ready, setReady] = useState(false);
   const [pick, setPick] = useState<PhotoPick>(sample?.pick ?? { x: 0.5, y: 0.5, r: PICK_RADIUS.M });
@@ -32,6 +35,7 @@ export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCance
   const [basis, setBasis] = useState<'corrected' | 'raw'>(sample ? sample.basis : (activeId ? 'corrected' : 'raw'));
   const [name, setName] = useState(sample?.name ?? '');
   const [category, setCategory] = useState<ItemCategory | ''>(sample?.category ?? '');
+  const [target, setTarget] = useState<TargetChoice | null>(sample?.target ? { id: sample.target.id, person: sample.target.person } : null);
   const dragging = useRef(false);
 
   useEffect(() => {
@@ -57,8 +61,11 @@ export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCance
     const corr = applyCorrection(hexToSrgb(rawHex), settings);
     const correctedHex = srgbToHex(corr.srgb);
     const prof = { id: profileId ?? 'custom', name: profiles.find((p) => p.id === profileId)?.name ?? 'Custom adjustment', lighting: profiles.find((p) => p.id === profileId)?.lighting ?? 'Custom conditions', settings: { ...settings } };
-    return { correctedHex, f: sampleFields(rawHex, correctedHex, basis, prof) };
-  }, [rawHex, settings, basis, profileId, profiles]);
+    const f = sampleFields(rawHex, correctedHex, basis, prof);
+    const t = target ? analyseHex(f.hex, target.id) : null;
+    const targetRes = t && target ? { id: target.id, name: seasonName(target.id), match: t.primary.result.match, index: t.primary.result.similarityIndex, clothing: t.primary.clothing, ...(target.person ? { person: target.person } : {}), analysis: t } : null;
+    return { correctedHex, f, targetRes };
+  }, [rawHex, settings, basis, profileId, profiles, target]);
 
   const place = (e: React.PointerEvent) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -78,7 +85,8 @@ export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCance
     const base: SavedSample = sample
       ? { ...sample, ...f, inPalette: sample.inPalette, name: name.trim() || sample.name }
       : { id: '', createdAt: now, name: name.trim() || suggestedName, source: 'picker', inPalette, ...f };
-    onSave({ ...base, photo, pick, source: sample ? sample.source : 'picker', updatedAt: now, ...(category ? { category } : { category: undefined }) });
+    const tr = result.targetRes ? (({ analysis: _a, ...x }) => x)(result.targetRes) : undefined;
+    onSave({ ...base, photo, pick, source: sample ? sample.source : 'picker', updatedAt: now, target: tr, ...(category ? { category } : { category: undefined }) });
   };
 
   return (
@@ -96,9 +104,11 @@ export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCance
         <p className="small muted">Tap or drag on the photo to place the picker.{sample && !sample.pick ? ' This photo was saved with the ring drawn in; place the picker away from it for a clean reading.' : ''}</p>
         <div className="seg" role="group" aria-label="Sampling area">
           {(['S', 'M', 'L'] as const).map((k) => (
-            <button key={k} className={`seg__btn ${nearestSize(pick.r) === k ? 'is-on' : ''}`} onClick={() => setPick((p) => ({ ...p, r: PICK_RADIUS[k] }))}>{k === 'S' ? 'Small' : k === 'M' ? 'Medium' : 'Large'}</button>
+            <button key={k} className={`seg__btn ${Math.abs(pick.r - PICK_RADIUS[k]) < 0.002 ? 'is-on' : ''}`} onClick={() => setPick((p) => ({ ...p, r: PICK_RADIUS[k] }))}>{k === 'S' ? 'Small' : k === 'M' ? 'Medium' : 'Large'}</button>
           ))}
         </div>
+        <label className="slider"><span className="slider__top"><span>Circle size</span><span className="mono">{Math.round(pick.r * 200)}% of width</span></span>
+          <input type="range" min={0.01} max={0.3} step={0.005} value={pick.r} onChange={(e) => setPick((p) => ({ ...p, r: Number(e.target.value) }))} aria-label="Circle size" /></label>
 
         {result && (
           <div className="calib__compare">
@@ -107,6 +117,14 @@ export function PhotoEditor({ sample, photo, profiles, activeId, onSave, onCance
           </div>
         )}
         {result && <p className="small center"><span className={`pill pill--${/Strong|Good/.test(result.f.softSummerMatch) ? 'ok' : /Possible/.test(result.f.softSummerMatch) ? 'warn' : 'bad'}`}>{result.f.clothing}</span> <span className="muted">{result.f.softSummerMatch} · best: {result.f.bestSeasonName} · scored on {basis === 'raw' ? 'raw' : 'corrected'} {result.f.hex}</span></p>}
+
+        <SeasonTargetSelect people={people} value={target} onChange={setTarget} />
+        {result?.targetRes && (
+          <div className="card">
+            <p className="small"><strong>{result.targetRes.person ? `${result.targetRes.person} (${result.targetRes.name})` : result.targetRes.name}</strong>: <span className={`pill pill--${/Strong|Good/.test(result.targetRes.match) ? 'ok' : /Possible/.test(result.targetRes.match) ? 'warn' : 'bad'}`}>{result.targetRes.match}</span> · index {result.targetRes.index} · {result.targetRes.clothing}</p>
+            <p className="small muted">{result.targetRes.analysis.primary.reasons.join(' ')}</p>
+          </div>
+        )}
 
         <details className="card" open={!!sample?.profile && sample.basis === 'corrected'}>
           <summary>Match the colour to reality</summary>

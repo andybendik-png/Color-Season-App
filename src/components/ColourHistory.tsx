@@ -42,6 +42,9 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
 
   return (
     <section>
+      <div className="addbar">
+        <label className="btn btn--primary btn--block">+ Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
+      </div>
       <div className="toolbar">
         <input className="search" type="search" placeholder="Search name, HEX, season…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips" role="group" aria-label="Filter">
@@ -91,6 +94,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
                 </select>
                 {s.camera === 'front' && <span className="muted"> · selfie camera</span>}
               </p>
+              {s.target && <p className="small"><span className={`pill pill--${/Strong|Good/.test(s.target.match) ? 'ok' : /Possible/.test(s.target.match) ? 'warn' : 'bad'}`}>{s.target.match}</span> <span className="muted">for {s.target.person ? `${s.target.person} · ` : ''}{s.target.name} · index {s.target.index}</span></p>}
               {s.notes && <p className="small muted">{s.notes}</p>}
               <p className="small muted">{fmtDate(s.createdAt)} · {s.basis === 'corrected' && s.profile ? `Profile: ${s.profile.name}` : 'Raw camera'}{s.rawHex !== s.hex ? ` · raw ${s.rawHex}` : ''}</p>
             </div>
@@ -115,7 +119,6 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
         </div>
       )}
       <div className="row gap wrap io">
-        <label className="btn btn--primary">Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
         <button className="btn" onClick={onExport}>Export JSON</button>
         <label className="btn">Import JSON<input type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }} /></label>
       </div>

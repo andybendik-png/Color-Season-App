@@ -11,7 +11,7 @@ import {
 } from './scoring';
 import { REFERENCE_COLOURS, RELATIVE_TEMPERATURE, type ReferenceColour } from '../data/database';
 import { SEASONS, PRIMARY_SEASON, type SeasonDefinition } from '../data/seasons';
-import type { SeasonFamily } from '../data/types';
+import type { SeasonFamily, SubSeasonId } from '../data/types';
 
 export interface NeighbourMatch { ref: ReferenceColour; deltaE: number }
 export interface DimensionFit { score: number; label: FitLabel; detail: string; direction: -1 | 0 | 1 }
@@ -86,7 +86,7 @@ function seasonFit(season: SeasonDefinition, refs: ReferenceColour[], a: ColourA
 
 const REFS_BY_SEASON = new Map(SEASONS.map((s) => [s.id, REFERENCE_COLOURS.filter((r) => r.subSeason === s.id)]));
 
-export function analyseColour(colour: ColourDescription, primaryId = PRIMARY_SEASON): Analysis {
+export function analyseColour(colour: ColourDescription, primaryId: SubSeasonId = PRIMARY_SEASON): Analysis {
   const attributes = attributesOf(colour, RELATIVE_TEMPERATURE);
   let closestOverall: NeighbourMatch | null = null;
   const results: SeasonResult[] = SEASONS.map((season) => {
@@ -129,5 +129,5 @@ export function analyseColour(colour: ColourDescription, primaryId = PRIMARY_SEA
   };
 }
 
-export const analyseHex = (hex: string) => analyseColour(describeHex(hex));
+export const analyseHex = (hex: string, primaryId?: SubSeasonId) => analyseColour(describeHex(hex), primaryId);
 export const analyseSrgb = (srgb: Vec3) => analyseColour(describeSrgb(srgb));
