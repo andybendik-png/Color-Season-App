@@ -368,3 +368,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .shot__wrap { position: relative; }
 .capture__imgwrap { position: relative; display: inline-block; line-height: 0; }
 .capture__imgwrap img { max-width: 100%; max-height: 160px; width: auto; height: auto; border-radius: 12px; }
+/* Inside the flex-column sheet, never let photos collapse */
+.pe__stage, .shot, .shot__wrap, .capture, .capture__imgwrap { flex: none; }
+.pe__canvas, .capture__full { min-height: 1px; }
