@@ -1,0 +1,118 @@
+name: Claude auto-merge
+
+# Anything Claude pushes to a claude/** branch is merged into main,
+# gated with the same install/test/build as deploy.yml, pushed, and deployed.
+# Every run sweeps ALL unmerged claude/** branches, so a run that GitHub drops
+# from the concurrency queue is picked up by the next one.
+on:
+  push:
+    branches: ['claude/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: claude-automerge-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  DEFAULT_BRANCH: main
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Merge, gate, push, deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER_BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+
+          gate() {
+                      npm ci && npm run fetch-model && npm test && npm run build
+          }
+
+          summary() { echo "$1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          START_SHA=$(git rev-parse "origin/$DEFAULT_BRANCH")
+          pushed=0; trigger_failed=0; any_failed=0
+
+          git fetch --prune origin '+refs/heads/claude/*:refs/remotes/origin/claude/*'
+          branches=$(git for-each-ref --format='%(refname:strip=2)' 'refs/remotes/origin/claude/' | sed 's#^origin/##')
+
+          for b in $branches; do
+            for attempt in 1 2 3; do
+              git fetch -q origin "$DEFAULT_BRANCH"
+              git checkout -q -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH"
+              git reset -q --hard "origin/$DEFAULT_BRANCH"; git clean -qfd
+              if git merge-base --is-ancestor "origin/$b" HEAD; then
+                [ "$attempt" = 1 ] && echo "$b: already in $DEFAULT_BRANCH, skipping"
+                result=skip; break
+              fi
+              echo "::group::$b (attempt $attempt)"
+              base=$(git rev-parse HEAD)
+              result=ok; reason=""
+              if ! git merge --no-ff --no-edit -m "Auto-merge $b into $DEFAULT_BRANCH" "origin/$b"; then
+                conflicted=$(git diff --name-only --diff-filter=U)
+                code=$(echo "$conflicted" | grep -v -E '\.md$' || true)
+                if [ -n "$code" ]; then
+                  result=fail; reason="code conflict in: $(echo $code)"
+                else
+                  for f in $conflicted; do
+                    if git show ":1:$f" > /tmp/base 2>/dev/null && git show ":2:$f" > /tmp/ours 2>/dev/null && git show ":3:$f" > /tmp/theirs 2>/dev/null; then
+                      git merge-file -p --union /tmp/ours /tmp/base /tmp/theirs > "$f"; git add "$f"
+                    else
+                      result=fail; reason="doc $f was deleted on one side"
+                    fi
+                  done
+                  [ "$result" = ok ] && git commit -q --no-edit && echo "Doc-only conflicts resolved by keeping both sides: $(echo $conflicted)"
+                fi
+                [ "$result" = fail ] && git merge --abort
+              fi
+              if [ "$result" = ok ] && [ -n "$(git diff --name-only "$base" HEAD -- .github/workflows)" ]; then
+                result=fail; reason="it changes .github/workflows, which the Actions token may not push; merge it by hand"
+              fi
+              if [ "$result" = ok ] && ! gate; then
+                result=fail; reason="install/test/build gate failed on the merged result"
+              fi
+              if [ "$result" = ok ]; then
+                git reset -q --hard HEAD; git clean -qfd
+                if git push origin "HEAD:$DEFAULT_BRANCH"; then pushed=1; echo "::endgroup::"; break
+                else result=fail; reason="push rejected ($DEFAULT_BRANCH moved)"; fi
+              fi
+              echo "::endgroup::"
+              [ "$reason" = "push rejected ($DEFAULT_BRANCH moved)" ] && [ "$attempt" != 3 ] && continue
+              break
+            done
+            case "$result" in
+              ok) summary "✅ $b merged into $DEFAULT_BRANCH" ;;
+              fail)
+                any_failed=1
+                if [ "$b" = "$TRIGGER_BRANCH" ] || [ -z "$TRIGGER_BRANCH" ]; then
+                  trigger_failed=1; echo "::error title=Auto-merge failed for $b::$reason. $DEFAULT_BRANCH was left untouched."
+                else
+                  echo "::warning title=Auto-merge still blocked for $b::$reason"
+                fi
+                summary "❌ $b NOT merged: $reason. $DEFAULT_BRANCH untouched." ;;
+            esac
+          done
+
+          if [ "$pushed" = 1 ]; then
+            git fetch -q origin "$DEFAULT_BRANCH"
+            summary "Pushed $DEFAULT_BRANCH: $START_SHA -> $(git rev-parse origin/$DEFAULT_BRANCH). Dispatching deploy.yml."
+            gh workflow run deploy.yml --ref "$DEFAULT_BRANCH" || { echo "::error::Could not start deploy.yml"; exit 1; }
+          fi
+          exit $trigger_failed
