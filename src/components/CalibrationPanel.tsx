@@ -19,7 +19,7 @@ interface Props {
 }
 
 type Key = keyof CorrectionSettings;
-const SLIDERS: { key: Key; label: string; min: number; max: number; step: number; left: string; right: string; unit?: string; advanced?: boolean }[] = [
+export const SLIDERS: { key: Key; label: string; min: number; max: number; step: number; left: string; right: string; unit?: string; advanced?: boolean }[] = [
   { key: 'temperature', label: 'Warm ↔ Cool', min: -100, max: 100, step: 1, left: 'Cooler', right: 'Warmer' },
   { key: 'tint', label: 'Green ↔ Magenta', min: -100, max: 100, step: 1, left: 'Greener', right: 'More magenta' },
   { key: 'exposure', label: 'Brightness', min: -2, max: 2, step: 0.05, left: 'Darker', right: 'Brighter', unit: ' EV' },
@@ -123,7 +123,7 @@ export function CalibrationPanel({ sampleSrgb, profiles, activeId, onActivate, o
   );
 }
 
-function Slider({ s, value, onChange }: { s: (typeof SLIDERS)[number]; value: number; onChange: (v: number) => void }) {
+export function Slider({ s, value, onChange }: { s: (typeof SLIDERS)[number]; value: number; onChange: (v: number) => void }) {
   return (
     <label className="slider">
       <span className="slider__top"><span>{s.label}</span><span className="mono">{value > 0 ? '+' : ''}{s.step < 1 ? value.toFixed(2) : value}{s.unit ?? ''}</span></span>

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { ITEM_CATEGORIES, type ItemCategory } from '../storage/colourHistory';
+import { PhotoRing } from './PhotoRing';
+import { ITEM_CATEGORIES, type ItemCategory, type PhotoPick } from '../storage/colourHistory';
 
 export interface SaveDraft {
   hex: string;
   verdict: string;
   photo: string | null;
+  pick?: PhotoPick;
   name: string;
 }
 interface Props {
@@ -28,7 +30,7 @@ export function SaveSheet({ draft, lastCategory, onSave, onCancel }: Props) {
           <button type="button" className="linkbtn" onClick={onCancel}>Cancel</button>
         </div>
         <div className="capture">
-          {draft.photo && includePhoto ? <img className="capture__img" src={draft.photo} alt="Captured view with the sampled spot circled" /> : <div className="capture__img capture__img--none">No photo</div>}
+          {draft.photo && includePhoto ? <span className="capture__imgwrap"><img src={draft.photo} alt="Captured view with the sampled spot circled" /><PhotoRing pick={draft.pick} /></span> : <div className="capture__img capture__img--none">No photo</div>}
           <div className="capture__meta">
             <span className="capture__sw" style={{ background: draft.hex }} />
             <span className="mono">{draft.hex}</span>

@@ -358,3 +358,13 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .tip__title { font-weight: 650; font-size: 15px; }
 .brows__wrap { position: relative; user-select: none; -webkit-user-select: none; }
 .bhandle { position: absolute; width: 26px; height: 26px; transform: translate(-50%, -50%); border-radius: 50%; border: 3px solid #fff; background: rgba(86,112,140,.85); box-shadow: 0 1px 5px rgba(0,0,0,.5); touch-action: none; cursor: ew-resize; }
+
+/* Photo editor + ring overlay */
+.pe__stage { position: relative; touch-action: none; cursor: crosshair; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.pe__canvas { display: block; width: 100%; height: auto; }
+.ring { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; border: 2.5px solid rgba(255,255,255,.95); box-shadow: 0 0 0 1px rgba(0,0,0,.55), inset 0 0 0 1px rgba(0,0,0,.4); pointer-events: none; }
+.ring__fill { position: absolute; right: -30px; top: -30px; width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(0,0,0,.3); }
+.shot .ring__fill { display: none; }
+.shot__wrap { position: relative; }
+.capture__imgwrap { position: relative; display: inline-block; line-height: 0; }
+.capture__imgwrap img { max-width: 100%; max-height: 160px; width: auto; height: auto; border-radius: 12px; }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, type ItemCategory, type SavedSample } from '../storage/colourHistory';
 import { fmtDate, fmt } from './format';
 import { analyseHex } from '../engine/seasonalMatching';
+import { PhotoRing } from './PhotoRing';
 
 type Filter = 'all' | 'palette' | 'fits' | 'borderline' | 'not';
 interface Props {
@@ -14,9 +15,11 @@ interface Props {
   onOpen: (s: SavedSample) => void;
   onExport: () => void;
   onImport: (file: File) => void;
+  onEditPhoto: (s: SavedSample) => void;
+  onUploadPhoto: (file: File) => void;
 }
 
-export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport }: Props) {
+export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto }: Props) {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [editing, setEditing] = useState<string | null>(null);
@@ -57,7 +60,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
       {!samples.length && (
         <div className="empty">
           <p className="empty__title">No saved colours yet</p>
-          <p className="small muted">Scan something and tap “Save sample”, or analyse a HEX code.</p>
+          <p className="small muted">Scan something, analyse a HEX code, or use “Add photo” below to pick a colour from a picture.</p>
         </div>
       )}
       {samples.length > 0 && !list.length && <p className="small muted center">No samples match this filter.</p>}
@@ -92,6 +95,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
               <p className="small muted">{fmtDate(s.createdAt)} · {s.basis === 'corrected' && s.profile ? `Profile: ${s.profile.name}` : 'Raw camera'}{s.rawHex !== s.hex ? ` · raw ${s.rawHex}` : ''}</p>
             </div>
             <div className="hist__actions">
+              {s.photo && <button className="iconbtn" onClick={() => onEditPhoto(s)} title="Move colour picker on photo" aria-label={`Move colour picker for ${s.name}`}>◎</button>}
               <button className={`iconbtn ${s.inPalette ? 'is-on' : ''}`} onClick={() => onUpdate({ ...s, inPalette: !s.inPalette })} aria-pressed={s.inPalette} title="Personal palette">{s.inPalette ? '★' : '☆'}</button>
               <button className={`iconbtn ${compareIds.includes(s.id) ? 'is-on' : ''}`} onClick={() => onToggleCompare(s.id)} aria-pressed={compareIds.includes(s.id)} title="Add to comparison">⇄</button>
               <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm(`Delete "${s.name}"?`)) onDelete(s.id); }} title="Delete">✕</button>
@@ -105,11 +109,13 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
             <div className="sheet__head"><h2 className="card__title">{viewing.name}</h2><button className="linkbtn" onClick={() => setViewing(null)}>Close</button></div>
             <PhotoWithBadges sample={viewing} />
             <p className="small"><span className="sw" style={{ background: viewing.hex }} /><span className="mono">{viewing.hex}</span> · {viewing.clothing}{viewing.category ? ` · ${viewing.category}` : ''}</p>
-            <button className="btn btn--block" onClick={() => { onUpdate({ ...viewing, photo: undefined }); setViewing(null); }}>Remove photo, keep colour</button>
+            <button className="btn btn--block" onClick={() => { const v = viewing; setViewing(null); onEditPhoto(v); }}>Move picker / adjust colour</button>
+            <button className="btn btn--block" onClick={() => { onUpdate({ ...viewing, photo: undefined, pick: undefined }); setViewing(null); }}>Remove photo, keep colour</button>
           </div>
         </div>
       )}
       <div className="row gap wrap io">
+        <label className="btn btn--primary">Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
         <button className="btn" onClick={onExport}>Export JSON</button>
         <label className="btn">Import JSON<input type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }} /></label>
       </div>
@@ -124,7 +130,7 @@ function PhotoWithBadges({ sample }: { sample: SavedSample }) {
   const ref = a.primary.closestReference;
   return (
     <div className="shot">
-      <img className="capture__full" src={sample.photo} alt={`Photo of ${sample.name}; the ring shows the sampled spot`} />
+      <div className="shot__wrap"><img className="capture__full" src={sample.photo} alt={`Photo of ${sample.name}; the ring shows the sampled spot`} /><PhotoRing pick={sample.pick} /></div>
       <div className="shot__badge shot__badge--tr">
         <span className="shot__sw" style={{ background: sample.hex }} />
         <span><strong>{a.best.season.name}</strong><br /><span className="mono">{sample.hex}</span></span>

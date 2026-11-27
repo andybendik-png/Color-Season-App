@@ -3,9 +3,12 @@ import type { CameraApi } from '../hooks/useCamera';
 import { useColourSampling, samplePoint } from '../hooks/useColourSampling';
 import { displayToVideo, stabilityOf, type Stability } from '../engine/sampling';
 import type { Vec3 } from '../engine/colourConversion';
+import type { PhotoPick } from '../storage/colourHistory';
 
 export type SizeKey = 'S' | 'M' | 'L';
 export const SIZE_RADIUS: Record<SizeKey, number> = { S: 12, M: 26, L: 48 };
+
+export interface CaptureShot { photo: string; pick: PhotoPick }
 
 export interface CurrentSample { srgb: Vec3; spread: number; temporal: number; stability: Stability; source: 'camera' | 'picker' }
 
@@ -17,8 +20,8 @@ interface Props {
   compact?: boolean;
   previewHex?: string;
   seasonChip?: { text: string; tone: 'ok' | 'warn' | 'bad' } | null;
-  /** Filled with a function that returns a small JPEG of what is on screen, with the sampled spot marked. */
-  captureRef?: React.MutableRefObject<(() => string | null) | null>;
+  /** Filled with a function that returns a small clean JPEG of what is on screen plus where the picker sits (the ring is drawn on top later, so it can be moved). */
+  captureRef?: React.MutableRefObject<(() => CaptureShot | null) | null>;
   /** When set, a Capture button sits directly under the camera. */
   onCapture?: () => void;
   captureDisabled?: boolean;
@@ -75,7 +78,7 @@ export function CameraView({ camera, onSample, size, onSize, compact, previewHex
     }
   };
 
-  // Capture: crop to what is visible on screen (object-fit: cover), scale to <= 480 px, mark the sampled spot.
+  // Capture: crop to what is visible on screen (object-fit: cover), scale to <= 720 px.
   useEffect(() => {
     if (!captureRef) return;
     captureRef.current = () => {
@@ -87,7 +90,7 @@ export function CameraView({ camera, onSample, size, onSize, compact, previewHex
       const cw = stage.clientWidth, ch = stage.clientHeight;
       const scale = Math.max(cw / sw, ch / sh);
       const vw = cw / scale, vh = ch / scale, x0 = (sw - vw) / 2, y0 = (sh - vh) / 2;
-      const k = Math.min(1, 480 / Math.max(vw, vh));
+      const k = Math.min(1, 720 / Math.max(vw, vh));
       const out = document.createElement('canvas');
       out.width = Math.round(vw * k); out.height = Math.round(vh * k);
       const ctx = out.getContext('2d')!;
@@ -95,11 +98,8 @@ export function CameraView({ camera, onSample, size, onSize, compact, previewHex
       if (!frozen && mirrored) { ctx.translate(out.width, 0); ctx.scale(-1, 1); }
       ctx.drawImage(src, x0, y0, vw, vh, 0, 0, out.width, out.height);
       ctx.restore();
-      const px = (pick ? pick.x : cw / 2) * (out.width / cw), py = (pick ? pick.y : ch / 2) * (out.height / ch);
-      const r = Math.max(5, radius * (out.width / cw));
-      ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.stroke();
-      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.beginPath(); ctx.arc(px, py, r + 2, 0, Math.PI * 2); ctx.stroke();
-      return out.toDataURL('image/jpeg', 0.75);
+      const px = (pick ? pick.x : cw / 2) / cw, py = (pick ? pick.y : ch / 2) / ch;
+      return { photo: out.toDataURL('image/jpeg', 0.8), pick: { x: px, y: py, r: radius / cw } };
     };
     return () => { captureRef.current = null; };
   }, [captureRef, video, frozen, pick, radius, mirrored]);

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaveSheet, type SaveDraft } from './components/SaveSheet';
 import { useCamera } from './hooks/useCamera';
-import { CameraView, type CurrentSample, type SizeKey } from './components/CameraView';
+import { CameraView, type CaptureShot, type CurrentSample, type SizeKey } from './components/CameraView';
 import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
 import { CalibrationPanel } from './components/CalibrationPanel';
 import { ColourHistory } from './components/ColourHistory';
 import { ColourComparison } from './components/ColourComparison';
+import { PhotoEditor } from './components/PhotoEditor';
+import { imageFileToDataUrl } from './engine/sampleFields';
 import { HexAnalyser } from './components/HexAnalyser';
 import { InfoPanel } from './components/InfoPanel';
 import { SelfieStudio } from './components/SelfieStudio';
@@ -21,7 +23,7 @@ import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from '.
 import { describeHex, srgbToHex, hexToSrgb } from './engine/colourConversion';
 import { analyseColour, analyseHex } from './engine/seasonalMatching';
 import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationProfile, type LightingKind } from './storage/calibrationProfiles';
-import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type SavedSample } from './storage/colourHistory';
+import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
 
 // Five tabs (iOS guidance: 3–5). Related tools live as segments inside a tab.
@@ -50,8 +52,9 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [storageOk, setStorageOk] = useState(true);
   const [hexSeed, setHexSeed] = useState('#8E9196');
-  const captureRef = useRef<(() => string | null) | null>(null);
-  const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front' } | null>(null);
+  const captureRef = useRef<(() => CaptureShot | null) | null>(null);
+  const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string } | null>(null);
+  const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front'; pick?: PhotoPick } | null>(null);
   const [lastCategory, setLastCategory] = useState<ItemCategory | null>(null);
   const [analyses, setAnalyses] = useState<SavedAnalysis[]>([]);
   const [user, setUser] = useState<CloudUser | null>(null);
@@ -137,7 +140,7 @@ export default function App() {
   }, [say]);
 
   const saveFrom = useCallback(async (rawHex: string, correctedHex: string, used: 'corrected' | 'raw', source: SavedSample['source'], stability?: string, profile?: CalibrationProfile | null,
-    extra: { name?: string; photo?: string | null; category?: ItemCategory | null; notes?: string; camera?: 'rear' | 'front' } = {}) => {
+    extra: { name?: string; photo?: string | null; category?: ItemCategory | null; notes?: string; camera?: 'rear' | 'front'; pick?: PhotoPick } = {}) => {
     const hex = used === 'raw' ? rawHex : correctedHex;
     const a = analyseHex(hex);
     const d = a.colour;
@@ -148,23 +151,23 @@ export default function App() {
       profile: used === 'corrected' && profile ? { id: profile.id, name: profile.name, lighting: profile.lighting, settings: { ...profile.settings } } : null,
       inPalette: /Strong|Good/.test(a.primary.result.match),
       ...(extra.photo ? { photo: extra.photo } : {}), ...(extra.category ? { category: extra.category } : {}),
-      ...(extra.notes ? { notes: extra.notes } : {}), ...(extra.camera ? { camera: extra.camera } : {}),
+      ...(extra.photo && extra.pick ? { pick: extra.pick } : {}), ...(extra.notes ? { notes: extra.notes } : {}), ...(extra.camera ? { camera: extra.camera } : {}),
     };
     try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
   }, [say, cloud]);
 
-  const openSaveSheet = (rawHex: string, correctedHex: string, used: 'corrected' | 'raw', source: SavedSample['source'], stability: string | undefined, profile: CalibrationProfile | null, photo: string | null, camera?: 'rear' | 'front') => {
+  const openSaveSheet = (rawHex: string, correctedHex: string, used: 'corrected' | 'raw', source: SavedSample['source'], stability: string | undefined, profile: CalibrationProfile | null, photo: string | null, camera?: 'rear' | 'front', pick?: PhotoPick) => {
     const hex = used === 'raw' ? rawHex : correctedHex;
     const a = analyseHex(hex);
-    setPending({ draft: { hex, verdict: `${a.primary.result.match} · ${a.primary.clothing}`, photo, name: `Near ${a.closestOverall.ref.name}` }, rawHex, correctedHex, used, source, stability, profile, camera });
+    setPending({ draft: { hex, verdict: `${a.primary.result.match} · ${a.primary.clothing}`, photo, pick, name: `Near ${a.closestOverall.ref.name}` }, rawHex, correctedHex, used, source, stability, profile, camera, pick });
   };
   const saveCurrent = () => {
     if (!measured || !current) return;
     const live = camera.state === 'live';
-    let photo: string | null = null;
-    try { photo = live ? captureRef.current?.() ?? null : null; } catch { photo = null; }
-    openSaveSheet(measured.rawHex, measured.correctedHex, basis, current.source === 'picker' ? 'picker' : 'camera', current.stability, active, photo,
-      live ? (camera.facing === 'user' ? 'front' : 'rear') : undefined);
+    let shot: CaptureShot | null = null;
+    try { shot = live ? captureRef.current?.() ?? null : null; } catch { shot = null; }
+    openSaveSheet(measured.rawHex, measured.correctedHex, basis, current.source === 'picker' ? 'picker' : 'camera', current.stability, active, shot?.photo ?? null,
+      live ? (camera.facing === 'user' ? 'front' : 'rear') : undefined, shot?.pick);
   };
 
   const updateSample = async (s0: SavedSample) => { const s = { ...s0, updatedAt: Date.now() }; await putSample(s); setSamples((x) => x.map((y) => (y.id === s.id ? s : y))); cloud(() => pushSample(s)); };
@@ -266,7 +269,9 @@ export default function App() {
         )}
         {tab === 'saved' && savedMode === 'colours' && (
           <ColourHistory samples={samples} compareIds={compareIds} onToggleCompare={toggleCompare} onUpdate={updateSample} onDelete={dropSample}
-            onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport} />
+            onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport}
+            onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
+            onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
@@ -287,7 +292,16 @@ export default function App() {
             setPending(null);
             if (v.category) { setLastCategory(v.category); setSetting('lastCategory', v.category); }
             saveFrom(p.rawHex, p.correctedHex, p.used, p.source, p.stability, p.profile,
-              { name: v.name, photo: v.includePhoto ? p.draft.photo : null, category: v.category, notes: v.notes, camera: p.camera });
+              { name: v.name, photo: v.includePhoto ? p.draft.photo : null, category: v.category, notes: v.notes, camera: p.camera, pick: p.pick });
+          }} />
+      )}
+      {editor && (
+        <PhotoEditor sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId} onCancel={() => setEditor(null)}
+          onSave={async (v) => {
+            setEditor(null);
+            if (editor.sample) { await updateSample(v); say('Picker updated'); return; }
+            const s = { ...v, id: uid(), createdAt: Date.now() };
+            try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
           }} />
       )}
       {accountOpen && <AccountPanel user={user} syncing={syncing} lastSync={lastSync} onSync={doSync} onClose={() => setAccountOpen(false)} />}

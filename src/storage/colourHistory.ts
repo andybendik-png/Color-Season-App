@@ -5,6 +5,9 @@ import type { SubSeasonId } from '../data/types';
 import { dbClear, dbDelete, dbGetAll, dbPut } from './database';
 import { listProfiles, saveProfile, type CalibrationProfile } from './calibrationProfiles';
 
+/** Where the colour picker sits on a saved photo, as fractions: x of width, y of height, r (radius) of width. */
+export interface PhotoPick { x: number; y: number; r: number }
+
 export interface SavedSample {
   id: string;
   createdAt: number;
@@ -31,6 +34,7 @@ export interface SavedSample {
   photo?: string;               // small JPEG data URL (<= 480 px) of what was on screen, sampled spot ringed
   category?: ItemCategory;
   camera?: 'rear' | 'front';    // which camera took the reading
+  pick?: PhotoPick;             // picker position on `photo`; photos with a pick are stored clean (no ring drawn in)
 }
 
 export const ITEM_CATEGORIES = [
