@@ -19,6 +19,7 @@ jobs:
       - run: npm run fetch-model
       - run: npm test
       - run: npm run build
+      - run: echo "$GITHUB_SHA" > dist/version.txt
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
   deploy:
