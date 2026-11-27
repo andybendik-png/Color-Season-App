@@ -18,7 +18,7 @@ export interface SavedAnalysis {
   landmarks: number[] | null; // flattened x,y pairs in photo pixels (for brows), or null
   browStyle: BrowStyle;
   drape: DrapeAnswers;
-  summary: { topSeason: string; topSeasonId: string; confidence: string; dominant: string; secondary: string; combinedTop?: string };
+  summary: { topSeason: string; topSeasonId: string; combinedTopId?: string; confidence: string; dominant: string; secondary: string; combinedTop?: string };
   // Added Nov 2026 (optional so older analyses still open)
   pose?: Pose | null;
   proportions?: {
@@ -30,7 +30,11 @@ export interface SavedAnalysis {
     lengthToWidth: number;
   };
   browOverrides?: BrowOverrides;
+  /** User's own choice of season for this person; otherwise the analyser's (drape-adjusted when available). */
+  seasonOverride?: string;
 }
+
+export const personSeasonId = (a: SavedAnalysis): string => a.seasonOverride ?? a.summary.combinedTopId ?? a.summary.topSeasonId;
 
 /** User-adjusted brow guide positions (local x in the brow frame, per side). */
 export type BrowOverrides = Partial<Record<'A' | 'B', { startX?: number; peakX?: number; tailX?: number }>>;

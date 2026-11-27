@@ -15,8 +15,8 @@ export interface CurrentSample { srgb: Vec3; spread: number; temporal: number; s
 interface Props {
   camera: CameraApi;
   onSample: (s: CurrentSample) => void;
-  size: SizeKey;
-  onSize: (s: SizeKey) => void;
+  radius: number;
+  onRadius: (r: number) => void;
   compact?: boolean;
   previewHex?: string;
   seasonChip?: { text: string; tone: 'ok' | 'warn' | 'bad' } | null;
@@ -27,14 +27,13 @@ interface Props {
   captureDisabled?: boolean;
 }
 
-export function CameraView({ camera, onSample, size, onSize, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled }: Props) {
+export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled }: Props) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const frozenRef = useRef<HTMLCanvasElement | null>(null);
   const [frozen, setFrozen] = useState(false);
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const [showControls, setShowControls] = useState(false);
   const [controlMsg, setControlMsg] = useState<string | null>(null);
-  const radius = SIZE_RADIUS[size];
   const live = camera.state === 'live';
   const mirrored = camera.facing === 'user';
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -159,11 +158,13 @@ export function CameraView({ camera, onSample, size, onSize, compact, previewHex
         <div className="camera__bar">
           <div className="seg" role="group" aria-label="Sampling area">
             {(['S', 'M', 'L'] as SizeKey[]).map((k) => (
-              <button key={k} className={`seg__btn ${size === k ? 'is-on' : ''}`} onClick={() => onSize(k)} aria-pressed={size === k}>
+              <button key={k} className={`seg__btn ${radius === SIZE_RADIUS[k] ? 'is-on' : ''}`} onClick={() => onRadius(SIZE_RADIUS[k])} aria-pressed={radius === SIZE_RADIUS[k]}>
                 {k === 'S' ? 'Small' : k === 'M' ? 'Medium' : 'Large'}
               </button>
             ))}
           </div>
+          <label className="sizeslider"><span className="small muted">Circle {Math.round(radius * 2)} px</span>
+            <input type="range" min={6} max={80} step={1} value={radius} onChange={(e) => onRadius(Number(e.target.value))} aria-label="Circle size" /></label>
           <div className="camera__actions">
             {!onCapture && (frozen ? <button className="btn btn--primary" onClick={resume}>Resume</button> : <button className="btn btn--primary" onClick={freeze}>Freeze</button>)}
             <button className="btn" onClick={() => camera.flip()} aria-label={mirrored ? 'Switch to rear camera' : 'Switch to selfie camera'} title="Switch camera">{mirrored ? 'Rear' : 'Selfie'}</button>

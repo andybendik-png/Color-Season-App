@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import type { FaceSession } from '../hooks/useFaceSession';
 import type { SavedAnalysis } from '../storage/analyses';
 import { fmtDate } from './format';
+import { personSeasonId } from '../storage/analyses';
+import { seasonName } from './SeasonTargetSelect';
 
 interface Props { session: FaceSession; saved: SavedAnalysis[]; onDelete: (id: string) => void; signedIn: boolean; mode: 'colour' | 'face' }
 
@@ -37,23 +39,23 @@ export function PhotoPicker({ session, saved, onDelete, signedIn, mode }: Props)
       </div>
       <div className="row gap">
         <button className="btn btn--primary" style={{ flex: 1 }} onClick={() => camRef.current?.click()} disabled={session.busy}>Take a selfie</button>
-        <button className="btn" style={{ flex: 1 }} onClick={() => fileRef.current?.click()} disabled={session.busy}>Choose a photo</button>
+        <button className="btn" style={{ flex: 1 }} onClick={() => fileRef.current?.click()} disabled={session.busy}>Add a person from a photo</button>
       </div>
       <input ref={camRef} type="file" accept="image/*" capture="user" hidden onChange={(e) => { session.openFile(e.target.files?.[0]); e.target.value = ''; }} />
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { session.openFile(e.target.files?.[0]); e.target.value = ''; }} />
       {session.status && <p className="small muted" role="status">{session.status}</p>}
       {saved.length > 0 && (
         <div className="card">
-          <h3 className="card__title">Saved analyses</h3>
+          <h3 className="card__title">Saved people</h3>
           <ul className="alist">
             {saved.map((s) => (
               <li key={s.id}>
                 <button className="alist__open" onClick={() => session.open(s.photo, s)}>
                   <img src={s.photo} alt="" />
-                  <span><strong>{s.summary.combinedTop ?? s.summary.topSeason}</strong>
+                  <span><strong>{s.name}</strong> · {seasonName(personSeasonId(s))}
                     <br /><span className="small muted">{fmtDate(s.createdAt)}{s.proportions ? ' · proportions saved' : ''}</span></span>
                 </button>
-                <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm('Delete this analysis and its photo?')) onDelete(s.id); }} aria-label="Delete analysis">✕</button>
+                <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm('Delete this person and their photo?')) onDelete(s.id); }} aria-label="Delete analysis">✕</button>
               </li>
             ))}
           </ul>
