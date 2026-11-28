@@ -6,7 +6,7 @@ import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
 import { CalibrationPanel } from './components/CalibrationPanel';
 import { ShopTab } from './components/ShopTab';
-import { listShop, putShop } from './storage/shopStore';
+import { listShop, putShop, type ShopProduct } from './storage/shopStore';
 import { ColourHistory } from './components/ColourHistory';
 import { ColourComparison } from './components/ColourComparison';
 import { PhotoEditor } from './components/PhotoEditor';
@@ -166,6 +166,22 @@ export default function App() {
     try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved to Colours'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
   }, [say, cloud]);
 
+  const savedIds = useMemo(() => new Set(samples.map((x) => x.id)), [samples]);
+  /** Save several shop items to Colours at once; returns shop id → new colour id. */
+  const saveShopMany = async (ps: ShopProduct[]): Promise<Record<string, string>> => {
+    const out: Record<string, string> = {}; const made: SavedSample[] = [];
+    for (const p of ps) {
+      const a = analyseHex(p.hex), d = a.colour, now = Date.now();
+      const m = { id: uid(), createdAt: now, updatedAt: now, name: p.title, source: 'picker', basis: 'raw', rawHex: p.hex, correctedHex: p.hex, hex: p.hex, rgb: d.rgb, lab: d.lab, oklch: d.oklch,
+        softSummerMatch: a.primary.result.match, softSummerIndex: a.primary.result.similarityIndex, clothing: a.primary.clothing, bestSeason: a.best.season.id, bestSeasonName: a.best.season.name,
+        profile: null, inPalette: /Strong|Good/.test(a.primary.result.match), photo: p.img, ...(p.pick ? { pick: p.pick } : {}),
+        notes: [p.store, p.price, p.link].filter(Boolean).join(' · ') } as SavedSample;
+      try { await putSample(m); made.push(m); out[p.id] = m.id; cloud(() => pushSample(m)); } catch { /* skip */ }
+    }
+    setSamples((x) => [...[...made].reverse(), ...x]);
+    say(made.length === ps.length ? `Saved ${made.length} to Colours` : `Saved ${made.length} of ${ps.length} — storage problem`);
+    return out;
+  };
   const openSaveSheet = (rawHex: string, correctedHex: string, used: 'corrected' | 'raw', source: SavedSample['source'], stability: string | undefined, profile: CalibrationProfile | null, photo: string | null, camera?: 'rear' | 'front', pick?: PhotoPick) => {
     const hex = used === 'raw' ? rawHex : correctedHex;
     const a = analyseHex(hex);
@@ -287,7 +303,7 @@ export default function App() {
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
-        {tab === 'saved' && savedMode === 'shop' && <ShopTab rev={shopRev} lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick, shopId: p.id })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
+        {tab === 'saved' && savedMode === 'shop' && <ShopTab rev={shopRev} lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick, shopId: p.id })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} savedIds={savedIds} onSaveMany={saveShopMany} />}
         {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
@@ -323,7 +339,7 @@ export default function App() {
                 const it = (await listShop()).find((x) => x.id === editor.shopId);
                 if (it) {
                   const a = analyseHex(v.hex), vd = simpleVerdict(a);
-                  await putShop({ ...it, hex: v.hex, level: vd.level, best: vd.best, index: a.primary.result.similarityIndex, ...(v.photoOrig || !v.pick ? {} : { pick: { x: v.pick.x, y: v.pick.y } }) });
+                  await putShop({ ...it, savedId: s.id, hex: v.hex, level: vd.level, best: vd.best, index: a.primary.result.similarityIndex, ...(v.photoOrig || !v.pick ? {} : { pick: { x: v.pick.x, y: v.pick.y } }) });
                   setShopRev((n) => n + 1);
                 }
               } catch { /* card keeps its old colour */ }

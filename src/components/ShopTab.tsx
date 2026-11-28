@@ -10,7 +10,10 @@ const TONE = { fit: 'ok', close: 'warn', no: 'bad' } as const;
 const LABEL = { fit: 'Fit', close: 'Close', no: 'Not a fit' } as const;
 
 /** Products imported from shops by the browser extension, measured and filterable by season fit. */
-export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { rev?: number; lead?: React.ReactNode; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void; onAdjust: (p: ShopProduct) => void }) {
+export function ShopTab({ rev = 0, lead, savedIds, onToast, onSaveColour, onAdjust, onSaveMany }: {
+  rev?: number; lead?: React.ReactNode; savedIds: Set<string>; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void; onAdjust: (p: ShopProduct) => void;
+  onSaveMany: (ps: ShopProduct[]) => Promise<Record<string, string>>;
+}) {
   const [items, setItems] = useState<ShopProduct[]>([]);
   const [level, setLevel] = useState<Level>('all');
   const [store, setStore] = useState('all');
@@ -19,6 +22,19 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
   const cancel = useRef(false);
   const [splitOpen, setSplitOpen] = useState(false);
   const [part, setPart] = useState<GarmentPart>('any');
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [onlyNew, setOnlyNew] = useState(false);
+  const [onlyUnsaved, setOnlyUnsaved] = useState(false);
+  const isSaved = (p: ShopProduct) => !!p.savedId && savedIds.has(p.savedId);
+  const latest = useMemo(() => items.reduce<ShopProduct | null>((m, i) => (i.batch && (!m || i.addedAt > m.addedAt) ? i : m), null)?.batch, [items]);
+  /** After an import: show just the new batch, in select mode, with its Fit items ticked. */
+  const review = (all: ShopProduct[], batch: string) => {
+    const fresh = all.filter((i) => i.batch === batch);
+    if (!fresh.length) return;
+    setLevel('all'); setStore('all'); setQ(''); setOnlyNew(true); setOnlyUnsaved(false); setSelecting(true);
+    setSel(new Set(fresh.filter((i) => i.level === 'fit' && !isSaved(i)).map((i) => i.id)));
+  };
 
   useEffect(() => { listShop().then(setItems).catch(() => {}); }, [rev]);
   useEffect(() => { getSetting<GarmentPart | null>('shopPart', null).then((v) => v && setPart(v)).catch(() => {}); }, []);
@@ -38,18 +54,19 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
       const jobs = parsed.flatMap((f) => f.products.map((p) => ({ store: f.store, p, id: shopId(f.store, p.link) }))).filter((j) => !have.has(j.id));
       const skipped = parsed.reduce((n, f) => n + f.products.length, 0) - jobs.length;
       setBusy({ done: 0, total: jobs.length });
+      const batch = Date.now().toString(36);
       const added: ShopProduct[] = [];
       for (let k = 0; k < jobs.length && !cancel.current; k++) {
         const { store: st, p, id } = jobs[k];
         try {
-          const prod: ShopProduct = { id, store: st, title: p.title, price: p.price, link: p.link, img: p.img, ...(await measure(p.img)), addedAt: Date.now() };
+          const prod: ShopProduct = { id, store: st, title: p.title, price: p.price, link: p.link, img: p.img, ...(await measure(p.img)), addedAt: Date.now(), batch };
           await putShop(prod); added.push(prod);
         } catch { /* unreadable image: skip */ }
         setBusy({ done: k + 1, total: jobs.length });
         if (k % 5 === 4) setItems((x) => [...added.slice(-5), ...x.filter((i) => !added.some((a) => a.id === i.id))]);
         await new Promise((r) => setTimeout(r, 0));
       }
-      setItems(await listShop());
+      const all = await listShop(); setItems(all); review(all, batch);
       onToast(`Added ${added.length} products${skipped ? `, ${skipped} already there` : ''}`);
     } catch (e) { onToast(e instanceof Error ? e.message : 'Import failed'); }
     setBusy(null);
@@ -58,10 +75,10 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
     setSplitOpen(false); cancel.current = false; setBusy({ done: 0, total: imgs.length });
     const stamp = Date.now().toString(36); let n = 0;
     for (let k = 0; k < imgs.length && !cancel.current; k++) {
-      try { await putShop({ id: shopId(st, `shot:${stamp}:${k}`), store: st, title: `${st} #${k + 1}`, link: '', img: imgs[k], ...(await measure(imgs[k])), addedAt: Date.now() }); n++; } catch { /* skip */ }
+      try { await putShop({ id: shopId(st, `shot:${stamp}:${k}`), store: st, title: `${st} #${k + 1}`, link: '', img: imgs[k], ...(await measure(imgs[k])), addedAt: Date.now(), batch: stamp }); n++; } catch { /* skip */ }
       setBusy({ done: k + 1, total: imgs.length }); await new Promise((r) => setTimeout(r, 0));
     }
-    setItems(await listShop()); setBusy(null); onToast(`Added ${n} items from the screenshot`);
+    const all = await listShop(); setItems(all); setBusy(null); review(all, stamp); onToast(`Added ${n} items from the screenshot`);
   };
   const remeasure = async () => {
     cancel.current = false; setBusy({ done: 0, total: items.length });
@@ -77,9 +94,28 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
   const counts = useMemo(() => ({ fit: items.filter((i) => i.level === 'fit').length, close: items.filter((i) => i.level === 'close').length, no: items.filter((i) => i.level === 'no').length }), [items]);
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return items.filter((i) => (level === 'all' || i.level === level) && (store === 'all' || i.store === store) && (!t || (i.title + ' ' + i.store + ' ' + i.hex + ' ' + i.best).toLowerCase().includes(t)))
+    return items.filter((i) => (level === 'all' || i.level === level) && (!onlyNew || i.batch === latest) && (!onlyUnsaved || !isSaved(i)) && (store === 'all' || i.store === store) && (!t || (i.title + ' ' + i.store + ' ' + i.hex + ' ' + i.best).toLowerCase().includes(t)))
       .sort((a, b) => (a.level === b.level ? b.index - a.index : a.level === 'fit' ? -1 : b.level === 'fit' ? 1 : a.level === 'close' ? -1 : 1));
-  }, [items, level, store, q]);
+  }, [items, level, store, q, onlyNew, onlyUnsaved, latest, savedIds]);
+
+  const toggle = (id: string) => setSel((s0) => { const n = new Set(s0); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  /** Quick picks act on what is shown and never re-pick items already in Colours. */
+  const pick = (f: (p: ShopProduct) => boolean) => setSel(new Set(list.filter((p) => f(p) && !isSaved(p)).map((p) => p.id)));
+  const chosen = items.filter((i) => sel.has(i.id));
+  const hidden = chosen.filter((c) => !list.some((l) => l.id === c.id)).length;
+  const saveChosen = async () => {
+    const todo = chosen.filter((c) => !isSaved(c)); if (!todo.length) return;
+    const ids = await onSaveMany(todo);
+    for (const c of todo) if (ids[c.id]) await putShop({ ...c, savedId: ids[c.id] });
+    setItems(await listShop()); setSel(new Set());
+  };
+  const removeChosen = async () => {
+    if (!chosen.length || !confirm(`Remove ${chosen.length} items from Shop? Colours you already saved stay in Colours.`)) return;
+    for (const c of chosen) await deleteShop(c.id);
+    setItems(await listShop()); setSel(new Set());
+  };
+  const endSelect = () => { setSelecting(false); setSel(new Set()); setOnlyNew(false); };
+
 
   const clearStore = async () => {
     const del = items.filter((i) => store === 'all' || i.store === store);
@@ -97,16 +133,20 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
         <select aria-label="Store" value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>{stores.map((s) => <option key={s}>{s}</option>)}</select>
         <span className="savedbar__count small muted">{list.length}{list.length !== items.length ? `/${items.length}` : ''}</span>
       </div>
+      <p className="small muted shop__hint">Everything you fetch or split stays here. Pick the ones you like and save them to Colours.</p>
       <div className="row gap wrap shop__filters" role="group" aria-label="Season fit">
         {(['all', 'fit', 'close', 'no'] as Level[]).map((l) => (
           <button key={l} className={`chip ${level === l ? 'is-on' : ''}`} onClick={() => setLevel(l)} aria-pressed={level === l}>
             {l === 'all' ? `All (${items.length})` : `${LABEL[l]} (${counts[l]})`}
           </button>
         ))}
+        {latest && <button className={`chip ${onlyNew ? 'is-on' : ''}`} aria-pressed={onlyNew} onClick={() => setOnlyNew((v) => !v)}>Latest import ({items.filter((i) => i.batch === latest).length})</button>}
+        <button className={`chip ${onlyUnsaved ? 'is-on' : ''}`} aria-pressed={onlyUnsaved} onClick={() => setOnlyUnsaved((v) => !v)}>Not in Colours ({items.filter((i) => !isSaved(i)).length})</button>
+        {items.length > 0 && <button className={`btn btn--sm ${selecting ? 'btn--primary' : ''}`} onClick={() => (selecting ? endSelect() : setSelecting(true))}>{selecting ? 'Done selecting' : 'Select…'}</button>}
         <label className="small muted">Garment <select aria-label="Which part of the outfit to measure" value={part} onChange={(e) => { const v = e.target.value as GarmentPart; setPart(v); setSetting('shopPart', v); }}>
           <option value="any">Whole outfit (largest colour)</option><option value="top">Top / shirt</option><option value="bottom">Trousers / skirt</option></select></label>
         {items.length > 0 && !busy && <button className="btn btn--sm" onClick={remeasure}>Re-measure all</button>}
-        {items.length > 0 && <button className="btn btn--sm" onClick={clearStore}>Remove {store === 'all' ? 'all' : 'store'}</button>}
+        {items.length > 0 && !selecting && <button className="btn btn--sm" onClick={clearStore}>Remove {store === 'all' ? 'all' : 'store'}</button>}
       </div>
       {busy && (
         <p className="banner" role="status">Measuring colours… {busy.done}/{busy.total} <button className="btn btn--sm" onClick={() => { cancel.current = true; }}>Stop</button></p>
@@ -119,8 +159,13 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
       )}
       <ul className="gal gal--cards shopgrid">
         {list.map((p) => (
-          <li key={p.id} className="gal__item">
-            {p.link ? (
+          <li key={p.id} className={`gal__item ${selecting && sel.has(p.id) ? 'is-sel' : ''}`}>
+            {selecting ? (
+              <button className={`gal__pic gal__pic--${TONE[p.level]}`} onClick={() => toggle(p.id)} aria-pressed={sel.has(p.id)} aria-label={`Select ${p.title}`}>
+                <img src={p.img} alt="" loading="lazy" /><span className="gal__dot" style={{ background: p.hex }} />
+                <span className="selchk" aria-hidden>{sel.has(p.id) ? '✓' : ''}</span>
+              </button>
+            ) : p.link ? (
               <a className={`gal__pic gal__pic--${TONE[p.level]}`} href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.title} in ${p.store}`}>
                 <img src={p.img} alt="" loading="lazy" /><span className="gal__dot" style={{ background: p.hex }} />
               </a>
@@ -129,13 +174,28 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
             )}
             <div className="gal__meta">
               <p className="gal__name" title={p.title}>{p.title}</p>
-              <p className="small"><span className={`pill pill--${TONE[p.level]}`}>{LABEL[p.level]}</span> <strong className="gal__actual">{p.best}</strong></p>
+              <p className="small"><span className={`pill pill--${TONE[p.level]}`}>{LABEL[p.level]}</span> <strong className="gal__actual">{p.best}</strong>{isSaved(p) && <span className="small muted"> · ✓ In Colours</span>}</p>
               <p className="small muted gal__season">{p.store}{p.price ? ` · ${p.price}` : ''} · <span className="mono">{p.hex}</span></p>
               <p className="small"><button className="linkbtn" onClick={() => onAdjust(p)}>Adjust…</button> · <button className="linkbtn" onClick={() => onSaveColour(p)}>Save colour</button></p>
             </div>
           </li>
         ))}
       </ul>
+      {selecting && (
+        <div className="selbar" role="toolbar" aria-label="Selection">
+          <span className="small"><strong>{chosen.length}</strong> selected{hidden ? ` (${hidden} not shown)` : ''}</span>
+          <span className="small muted">Pick from shown:</span>
+          <button className="chip" onClick={() => pick((p) => p.level === 'fit')}>Fit</button>
+          <button className="chip" onClick={() => pick((p) => p.level !== 'no')}>Fit + Close</button>
+          <button className="chip" onClick={() => pick(() => true)}>All</button>
+          <button className="chip" onClick={() => setSel(new Set())}>None</button>
+          <span className="selbar__end">
+            <button className="btn btn--sm" disabled={!chosen.length} onClick={removeChosen}>Remove</button>
+            <button className="btn btn--primary btn--sm" disabled={!chosen.some((c) => !isSaved(c))} onClick={saveChosen}>Save {chosen.filter((c) => !isSaved(c)).length} to Colours</button>
+            <button className="btn btn--sm" onClick={endSelect}>Done</button>
+          </span>
+        </div>
+      )}
       {splitOpen && <ScreenshotSplit onAdd={addScreenshot} onClose={() => setSplitOpen(false)} onToast={onToast} />}
     </section>
   );

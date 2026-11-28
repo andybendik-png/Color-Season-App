@@ -4,6 +4,8 @@ import { dbDelete, dbGetAll, dbPut } from './database';
 export interface ShopProduct {
   id: string; store: string; title: string; price?: string; link: string; img: string;
   hex: string; pick?: { x: number; y: number }; level: 'fit' | 'close' | 'no'; best: string; index: number; addedAt: number;
+  /** Which import added it (one stamp per import). */ batch?: string;
+  /** Id of the colour in Colours it was saved as, if any. */ savedId?: string;
 }
 export interface ShopImportItem { title: string; price?: string; link: string; img: string }
 export interface ShopImportFile { store: string; products: ShopImportItem[] }
