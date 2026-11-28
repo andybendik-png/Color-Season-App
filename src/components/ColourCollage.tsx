@@ -6,10 +6,13 @@ import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTarge
 import { segmentLabels } from '../engine/segmentation';
 import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
 
-interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void }
+export interface TileSave { hex: string; name: string; photo: string | null; pick?: { x: number; y: number }; category?: SavedSample['category'] }
+interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void; onSaveTiles: (items: TileSave[]) => Promise<void> | void }
 
 /** "Generate season fitting colours": the item (recoloured) or plain swatches in colours from a season's palette. */
-export function ColourCollage({ sample, people, defaultTarget, onClose, onToast }: Props) {
+export function ColourCollage({ sample, people, defaultTarget, onClose, onToast, onSaveTiles }: Props) {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const seedPos = useRef<{ x: number; y: number } | null>(null);
   const [target, setTarget] = useState<TargetChoice | null>(sample.target ? { id: sample.target.id, person: sample.target.person } : defaultTarget ?? { id: PRIMARY_SEASON });
   const hasPhoto = !!sample.photo;
   const [mode, setMode] = useState<'recolour' | 'swatch'>(hasPhoto ? 'recolour' : 'swatch');
@@ -81,6 +84,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
       const tctx = t.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)!;
       tctx.drawImage(img, sx, sy, cw, ch, 0, 0, tw, th);
       base = tctx.getImageData(0, 0, tw, th);
+      seedPos.current = { x: ((pk.x * img.naturalWidth - sx) / cw), y: ((pk.y * img.naturalHeight - sy) / ch) };
       let tl: Uint8Array | undefined;
       if (seg) {
         tl = new Uint8Array(tw * th);
@@ -111,6 +115,24 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, 'image/png');
   const copyHex = async () => { try { await navigator.clipboard.writeText(picks.map((p) => `${p.name} ${p.hex}`).join('\n')); onToast('Colours copied'); } catch { onToast('Copy not available'); } };
+  const tw0 = tile, th0 = Math.round(tile / aspect), lab0 = labels ? 34 : 0;
+  const cW = gap + columns * (tw0 + gap), cH = gap + Math.ceil(tiles.length / columns) * (th0 + lab0 + gap);
+  const rect = (i: number) => ({ x: gap + (i % columns) * (tw0 + gap), y: gap + Math.floor(i / columns) * (th0 + lab0 + gap) });
+  const toggle = (hex: string) => setSelected((s0) => { const n2 = new Set(s0); if (n2.has(hex)) n2.delete(hex); else n2.add(hex); return n2; });
+  const saveTiles = async (only: boolean) => {
+    const c = canvasRef.current; if (!c) return;
+    const chosen = tiles.map((t, i) => ({ t, i })).filter(({ t }) => !t.orig && (!only || selected.has(t.hex)));
+    if (!chosen.length) return onToast('Select colours first (click a tile)');
+    const items: TileSave[] = chosen.map(({ t, i }) => {
+      let photo: string | null = null;
+      if (mode === 'recolour') {
+        const r = rect(i), tc = document.createElement('canvas'); tc.width = tw0; tc.height = th0;
+        tc.getContext('2d')!.drawImage(c, r.x, r.y, tw0, th0, 0, 0, tw0, th0); photo = tc.toDataURL('image/jpeg', 0.88);
+      }
+      return { hex: t.hex, name: `${sample.name} · ${t.label}`, photo, pick: photo && seedPos.current ? { ...seedPos.current } : undefined, category: sample.category };
+    });
+    await onSaveTiles(items); setSelected(new Set());
+  };
   const who = target?.person ? `${target.person} (${seasonName(seasonId)})` : seasonName(seasonId);
 
   return (
@@ -119,6 +141,8 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
         <h2 className="pe__title">Season fitting colours · {sample.name}</h2>
         <div className="pe__actions">
           <button className="btn btn--primary btn--sm" onClick={download}>Download PNG</button>
+          <button className="btn btn--sm" disabled={!selected.size} onClick={() => saveTiles(true)}>Save selected ({selected.size})</button>
+          <button className="btn btn--sm" onClick={() => saveTiles(false)}>Save all</button>
           <button className="btn btn--sm" onClick={copyHex}>Copy colour list</button>
           <button className="btn btn--sm" onClick={() => setSeed((s) => s + 1)}>Shuffle</button>
           <button className="btn btn--sm" onClick={onClose}>Close</button>
@@ -126,7 +150,13 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
       </header>
       <div className="pe__body">
         <section className="pe__view pe__view--collage">
-          <canvas ref={canvasRef} className="collage__canvas" aria-label={`Collage of ${tiles.length} colours for ${who}`} />
+          <div className="collage__wrap">
+            <canvas ref={canvasRef} className="collage__canvas" aria-label={`Collage of ${tiles.length} colours for ${who}`} />
+            {tiles.map((t, i) => t.orig ? null : (() => { const r = rect(i); return (
+              <button key={t.hex + i} type="button" className={`collage__sel ${selected.has(t.hex) ? 'is-on' : ''}`} aria-pressed={selected.has(t.hex)} aria-label={`Select ${t.label}`} onClick={() => toggle(t.hex)}
+                style={{ left: `${(r.x / cW) * 100}%`, top: `${(r.y / cH) * 100}%`, width: `${(tw0 / cW) * 100}%`, height: `${(th0 / cH) * 100}%` }} />); })())}
+          </div>
+          <p className="small muted">Click tiles to select them, then “Save selected”, or “Save all”. Saved colours appear in Saved like any other picture.</p>
           <p className="small muted">{picks.length} colours from {who}'s palette ({palette.length} available){mode === 'recolour' ? '. Recolouring finds the connected area around the picker that has the picked colour and shifts only that. Move the picker onto the item you want changed; lower the reach if neighbouring parts change, raise it if the item is only partly changed.' : '.'}</p>
         </section>
         <aside className="pe__side">
