@@ -10,8 +10,7 @@ export function ScreenshotSplit({ onAdd, onClose, onToast }: Props) {
   const [store, setStore] = useState('screenshot');
   const [columns, setColumns] = useState(0);
   const [gap, setGap] = useState(0.06);
-  const [off, setOff] = useState<Set<number>>(new Set());
-  const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState(false);
   const analysis = useRef<{ data: Uint8ClampedArray; W: number; H: number; k: number } | null>(null);
   const [boxes, setBoxes] = useState<TileBox[]>([]);
 
@@ -26,17 +25,17 @@ export function ScreenshotSplit({ onAdd, onClose, onToast }: Props) {
       const g = c.getContext('2d', { willReadFrequently: true })!; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.drawImage(b, 0, 0, W, H);
       analysis.current = { data: g.getImageData(0, 0, W, H).data, W, H, k };
       if (url) URL.revokeObjectURL(url);
-      setUrl(URL.createObjectURL(f)); setBmp(b); setOff(new Set());
+      setUrl(URL.createObjectURL(f)); setBmp(b);
       if (store === 'screenshot') setStore(f.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'screenshot');
     } catch { onToast('Could not read that image'); }
   };
 
   useEffect(() => {
     const a = analysis.current; if (!bmp || !a) return;
-    setBoxes(splitScreenshot(a.data, a.W, a.H, { columns: columns || undefined, gap })); setOff(new Set());
+    setBoxes(splitScreenshot(a.data, a.W, a.H, { columns: columns || undefined, gap }));
   }, [bmp, columns, gap]);
 
-  const chosen = useMemo(() => boxes.map((_, i) => i).filter((i) => !off.has(i)), [boxes, off]);
+  const chosen = useMemo(() => boxes.map((_, i) => i), [boxes]);
 
   const add = async () => {
     const a = analysis.current; if (!bmp || !a) return;
@@ -60,14 +59,14 @@ export function ScreenshotSplit({ onAdd, onClose, onToast }: Props) {
       <header className="pe__bar">
         <h2 className="pe__title">Split a screenshot</h2>
         <div className="pe__actions">
-          <button className="btn btn--primary btn--sm" disabled={!chosen.length || busy} onClick={add}>{busy ? 'Cutting…' : `Add ${chosen.length} items`}</button>
+          <button className="btn btn--primary btn--sm" disabled={!chosen.length || busy} onClick={add}>{busy ? 'Cutting…' : `Add all ${chosen.length}`}</button>
           <button className="btn btn--sm" onClick={onClose}>Cancel</button>
         </div>
       </header>
       <div className="pe__body shop">
         <section className="pe__view">
           <div className="card">
-            <p className="small muted">Upload one tall, full-page screenshot of a shop listing (for example from Awesome Screenshot). Each product picture is cut out and measured like any other Shop item. Tap a box to leave it out.</p>
+            <p className="small muted">Upload one tall, full-page screenshot of a shop listing (for example from Awesome Screenshot). Each product picture is cut out and measured like any other Shop item. Every picture found is added to Shop; you choose which to save to Colours next.</p>
             <div className="row gap wrap">
               <label className="btn btn--sm">{bmp ? 'Choose another screenshot' : 'Choose screenshot'}<input type="file" accept="image/*" hidden onChange={(e) => { load(e.target.files?.[0]); e.target.value = ''; }} /></label>
               <label className="small">Name <input type="text" value={store} maxLength={40} onChange={(e) => setStore(e.target.value)} aria-label="Shop name" /></label>
@@ -82,10 +81,9 @@ export function ScreenshotSplit({ onAdd, onClose, onToast }: Props) {
             <div className="shotprev">
               <img src={url} alt="Screenshot" style={{ width: '100%', display: 'block' }} />
               {boxes.map((b, i) => (
-                <button key={i} aria-label={`Picture ${i + 1}`} aria-pressed={!off.has(i)}
-                  onClick={() => setOff((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; })}
+                <span key={i} aria-hidden
                   style={{ position: 'absolute', left: `${(b.x / a.W) * 100}%`, top: `${(b.y / a.H) * 100}%`, width: `${(b.w / a.W) * 100}%`, height: `${(b.h / a.H) * 100}%`,
-                    border: off.has(i) ? '2px dashed #c0392b' : '3px solid #2e7d32', background: off.has(i) ? 'rgba(192,57,43,.25)' : 'rgba(46,125,50,.08)', padding: 0, cursor: 'pointer' }} />
+                    border: '3px solid #2e7d32', background: 'rgba(46,125,50,.08)', padding: 0, pointerEvents: 'none' }} />
               ))}
             </div>
           )}
