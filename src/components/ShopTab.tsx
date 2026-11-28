@@ -8,7 +8,7 @@ const TONE = { fit: 'ok', close: 'warn', no: 'bad' } as const;
 const LABEL = { fit: 'Fit', close: 'Close', no: 'Not a fit' } as const;
 
 /** Products imported from shops by the browser extension, measured and filterable by season fit. */
-export function ShopTab({ lead, onToast, onSaveColour }: { lead?: React.ReactNode; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void }) {
+export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: React.ReactNode; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void; onAdjust: (p: ShopProduct) => void }) {
   const [items, setItems] = useState<ShopProduct[]>([]);
   const [level, setLevel] = useState<Level>('all');
   const [store, setStore] = useState('all');
@@ -98,7 +98,7 @@ export function ShopTab({ lead, onToast, onSaveColour }: { lead?: React.ReactNod
               <p className="gal__name" title={p.title}>{p.title}</p>
               <p className="small"><span className={`pill pill--${TONE[p.level]}`}>{LABEL[p.level]}</span> <strong className="gal__actual">{p.best}</strong></p>
               <p className="small muted gal__season">{p.store}{p.price ? ` · ${p.price}` : ''} · <span className="mono">{p.hex}</span></p>
-              <p className="small"><button className="linkbtn" onClick={() => onSaveColour(p)}>Save colour</button></p>
+              <p className="small"><button className="linkbtn" onClick={() => onAdjust(p)}>Adjust…</button> · <button className="linkbtn" onClick={() => onSaveColour(p)}>Save colour</button></p>
             </div>
           </li>
         ))}
