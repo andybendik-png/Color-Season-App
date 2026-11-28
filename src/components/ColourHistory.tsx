@@ -1,3 +1,4 @@
+import { ShopPanel } from './ShopPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, type ItemCategory, type SavedSample } from '../storage/colourHistory';
 import { fmtDate, fmt } from './format';
@@ -42,9 +43,13 @@ interface Props {
   view: GalleryView;
   onView: (v: GalleryView) => void;
   lead?: React.ReactNode;
+  onToast?: (m: string) => void;
 }
 
-export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto, onGenerate, people, defaultTarget, onDefaultTarget, view, onView, lead }: Props) {
+export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto, onGenerate, people, defaultTarget, onDefaultTarget, view, onView, lead, onToast }: Props) {
+  const [shopIds, setShopIds] = useState<string[]>([]);
+  const [shopOpen, setShopOpen] = useState(false);
+  const toggleShop = (id: string) => setShopIds((x) => (x.includes(id) ? x.filter((i) => i !== id) : [...x, id]));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [menu, setMenu] = useState<{ s: SavedSample; x: number; y: number } | null>(null);
   const openMenu = (s: SavedSample, x: number, y: number) => setMenu({ s, x: Math.min(x, window.innerWidth - 230), y: Math.min(y, window.innerHeight - 270) });
@@ -73,6 +78,8 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
     <section>
       <div className="savedbar">
         {lead}
+        {shopIds.length > 0 && <button className="btn btn--sm btn--primary" onClick={() => setShopOpen(true)}>Find online ({shopIds.length})</button>}
+        {shopIds.length > 0 && <button className="btn btn--sm" onClick={() => setShopIds([])} aria-label="Clear shopping selection">Clear</button>}
         <label className="btn btn--primary btn--sm savedbar__add">+ Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
         <input className="search savedbar__search" type="search" placeholder="Search name, HEX, season…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
         <div className="seg seg--icons" role="group" aria-label="Gallery view">
@@ -144,6 +151,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
                 <button className="iconbtn" onClick={() => onGenerate(s)} title="Generate season fitting colours" aria-label={`Generate season fitting colours for ${s.name}`}>✦</button>
               {s.photo && <button className="iconbtn" onClick={() => onEditPhoto(s)} title="Move colour picker on photo" aria-label={`Move colour picker for ${s.name}`}>◎</button>}
                 <button className={`iconbtn ${s.inPalette ? 'is-on' : ''}`} onClick={() => onUpdate({ ...s, inPalette: !s.inPalette })} aria-pressed={s.inPalette} title="Personal palette">{s.inPalette ? '★' : '☆'}</button>
+                <button className={`iconbtn ${shopIds.includes(s.id) ? 'is-on' : ''}`} onClick={() => toggleShop(s.id)} aria-pressed={shopIds.includes(s.id)} title="Select to find online">🛒</button>
                 <button className={`iconbtn ${compareIds.includes(s.id) ? 'is-on' : ''}`} onClick={() => onToggleCompare(s.id)} aria-pressed={compareIds.includes(s.id)} title="Add to comparison">⇄</button>
                 <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm(`Delete "${s.name}"?`)) onDelete(s.id); }} title="Delete">✕</button>
               </div>
@@ -179,6 +187,8 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
           <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
             <button role="menuitem" onClick={() => { onGenerate(menu.s); setMenu(null); }}>Generate season fitting colours</button>
             {menu.s.photo && <button role="menuitem" onClick={() => { onEditPhoto(menu.s); setMenu(null); }}>Move picker / adjust</button>}
+            <button role="menuitem" onClick={() => { setShopIds((x) => (x.includes(menu.s.id) ? x : [...x, menu.s.id])); setShopOpen(true); setMenu(null); }}>Find online…</button>
+            <button role="menuitem" onClick={() => { toggleShop(menu.s.id); setMenu(null); }}>{shopIds.includes(menu.s.id) ? 'Unselect for shopping' : 'Select for shopping (multi)'}</button>
             <button role="menuitem" onClick={() => { onOpen(menu.s); setMenu(null); }}>Analyse colour</button>
             <button role="menuitem" onClick={() => { onCopy(menu.s.hex); setMenu(null); }}>Copy {menu.s.hex}</button>
             <button role="menuitem" onClick={() => { onUpdate({ ...menu.s, inPalette: !menu.s.inPalette }); setMenu(null); }}>{menu.s.inPalette ? 'Remove from palette ★' : 'Add to palette ☆'}</button>
@@ -204,6 +214,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
         <label className="btn">Import JSON<input type="file" accept="application/json,.json" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onImport(f); e.target.value = ''; }} /></label>
       </div>
       <p className="small muted">Export includes saved colours (with their photos) and calibration profiles. Without an account, everything stays on this device.</p>
+      {shopOpen && <ShopPanel samples={samples.filter((x) => shopIds.includes(x.id))} onClose={() => setShopOpen(false)} onToast={onToast ?? (() => {})} />}
     </section>
   );
 }
