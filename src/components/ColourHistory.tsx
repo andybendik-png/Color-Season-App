@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, type ItemCategory, type SavedSample } from '../storage/colourHistory';
 import { fmtDate, fmt } from './format';
-import { analyseHex } from '../engine/seasonalMatching';
+import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
 import { PhotoRing } from './PhotoRing';
 import { SeasonTargetSelect, type TargetChoice } from './SeasonTargetSelect';
 import type { SavedAnalysis } from '../storage/analyses';
 
 export type GalleryView = 'tiles' | 'cards' | 'list' | 'full';
 const VIEWS: [GalleryView, string, string][] = [['tiles', 'Photos', '▦'], ['cards', 'Cards', '▥'], ['list', 'List', '☰'], ['full', 'Full detail', '≣']];
-const toneOf = (m: string) => (/Strong|Good/.test(m) ? 'ok' : /Possible/.test(m) ? 'warn' : 'bad');
-/** Fit label + season shown on a compact item: against its chosen season/person if it has one, else Soft Summer. */
-const fitOf = (s: SavedSample) => s.target
-  ? { label: s.target.match, season: s.target.person ? `${s.target.person} · ${s.target.name}` : s.target.name, tone: toneOf(s.target.match) }
-  : { label: s.clothing, season: 'Soft Summer', tone: toneOf(s.softSummerMatch) };
+const verdictCache = new Map<string, ReturnType<typeof simpleVerdict>>();
+const verdictOf = (s: SavedSample) => {
+  const k = `${s.hex}|${s.target?.id ?? ''}`;
+  let v = verdictCache.get(k);
+  if (!v) { v = simpleVerdict(analyseHex(s.hex, s.target?.id)); verdictCache.set(k, v); }
+  return v;
+};
+/** Fit label + season shown on a compact item: green fit / orange close / red not, against its chosen season/person or Soft Summer. */
+const fitOf = (s: SavedSample) => {
+  const v = verdictOf(s);
+  return { label: v.label, season: s.target ? (s.target.person ? `${s.target.person} · ${s.target.name}` : s.target.name) : 'Soft Summer', tone: v.tone };
+};
 const focus = (s: SavedSample) => (s.pick ? `${(s.pick.x * 100).toFixed(1)}% ${(s.pick.y * 100).toFixed(1)}%` : 'center');
 
 type Filter = 'all' | 'palette' | 'fits' | 'borderline' | 'not';
@@ -52,9 +59,9 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
     const t = q.trim().toLowerCase();
     return samples.filter((s) => {
       if (filter === 'palette' && !s.inPalette) return false;
-      if (filter === 'fits' && !/Strong|Good/.test(s.softSummerMatch)) return false;
-      if (filter === 'borderline' && !/Possible/.test(s.softSummerMatch)) return false;
-      if (filter === 'not' && !/Weak|Poor/.test(s.softSummerMatch)) return false;
+      if (filter === 'fits' && verdictOf(s).level !== 'fit') return false;
+      if (filter === 'borderline' && verdictOf(s).level !== 'close') return false;
+      if (filter === 'not' && verdictOf(s).level !== 'no') return false;
       if (cat === 'none' && s.category) return false;
       if (cat !== 'all' && cat !== 'none' && s.category !== cat) return false;
       if (!t) return true;
@@ -78,7 +85,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
             <div className="fpop" role="dialog" aria-label="Filters">
               <SeasonTargetSelect people={people} value={defaultTarget} onChange={onDefaultTarget} label="Default season to judge against (used for new photos)" />
               <div className="chips" role="group" aria-label="Filter">
-                {([['all', 'All'], ['palette', 'My palette'], ['fits', 'Fits Soft Summer'], ['borderline', 'Borderline'], ['not', 'Not recommended']] as [Filter, string][]).map(([k, l]) => (
+                {([['all', 'All'], ['palette', 'My palette'], ['fits', 'Fit (green)'], ['borderline', 'Close (orange)'], ['not', 'Not a fit (red)']] as [Filter, string][]).map(([k, l]) => (
                   <button key={k} className={`chipbtn ${filter === k ? 'is-on' : ''}`} onClick={() => setFilter(k)}>{l}</button>
                 ))}
               </div>

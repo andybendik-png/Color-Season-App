@@ -131,3 +131,15 @@ export function analyseColour(colour: ColourDescription, primaryId: SubSeasonId 
 
 export const analyseHex = (hex: string, primaryId?: SubSeasonId) => analyseColour(describeHex(hex), primaryId);
 export const analyseSrgb = (srgb: Vec3) => analyseColour(describeSrgb(srgb));
+
+/** The one simple verdict: judged season is the best season or a strong match (fit), second best or a good match (close), anything else (no). */
+export interface SimpleVerdict { level: 'fit' | 'close' | 'no'; tone: 'ok' | 'warn' | 'bad'; label: string; best: string }
+export function simpleVerdict(a: Analysis): SimpleVerdict {
+  const rank = a.primary.rank;
+  const name = a.primary.result.season.name;
+  const best = a.best.season.id === a.primary.result.season.id ? a.primary.alternative.season.name : a.best.season.name;
+  const m = a.primary.result.match;
+  if (rank === 1 || m === 'Strong match') return { level: 'fit', tone: 'ok', label: 'Fit', best: name };
+  if (rank === 2 || m === 'Good match') return { level: 'close', tone: 'warn', label: 'Close', best };
+  return { level: 'no', tone: 'bad', label: 'Not a fit', best };
+}

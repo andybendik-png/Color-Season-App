@@ -1,4 +1,4 @@
-import type { Analysis } from '../engine/seasonalMatching';
+import { simpleVerdict, type Analysis } from '../engine/seasonalMatching';
 import type { Stability } from '../engine/sampling';
 import { fmt } from './format';
 
@@ -16,7 +16,6 @@ interface Props {
   saveLabel?: string;
 }
 
-const matchClass = (m: string) => (m.startsWith('Strong') ? 'ok' : m.startsWith('Good') ? 'ok2' : m.startsWith('Possible') ? 'warn' : 'bad');
 const fitClass = (l: string) => (l === 'Excellent' ? 'ok' : l === 'Good' ? 'ok2' : l === 'Fair' ? 'warn' : 'bad');
 
 export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, profileName, stability, onSave, onCopy, clipped, saveLabel }: Props) {
@@ -25,6 +24,7 @@ export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, p
   const f = p.result.fit;
   const a = analysis.attributes;
   const showBoth = rawHex !== correctedHex;
+  const v = simpleVerdict(analysis);
   return (
     <section className="result" aria-live="polite">
       <div className="result__top">
@@ -52,10 +52,10 @@ export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, p
       )}
       {clipped && <p className="small warn">The correction pushed this colour outside sRGB; it was gamut-mapped.</p>}
 
-      <div className={`verdict verdict--${matchClass(p.result.match)}`}>
-        <p className="verdict__eyebrow">Soft Summer compatibility</p>
-        <p className="verdict__headline">{p.headline}</p>
-        <p className="verdict__meta">{p.result.match} · {p.clothing} · similarity index {p.result.similarityIndex}<span className="muted"> (algorithmic, not a probability)</span></p>
+      <div className={`verdict verdict--${v.level}`}>
+        <p className="verdict__eyebrow">{p.result.season.name}</p>
+        <p className="verdict__headline">{v.level === 'fit' ? `FIT — it's ${p.result.season.name}` : v.level === 'close' ? `CLOSE — ${p.result.season.name} is #2` : `NOT A FIT — closer: ${v.best}`}</p>
+        <p className="verdict__meta">{v.level === 'close' ? `Best match is ${v.best} · ` : ''}similarity index {p.result.similarityIndex}<span> (algorithmic, not a probability)</span></p>
       </div>
 
       <div className="dims">

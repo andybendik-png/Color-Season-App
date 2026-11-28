@@ -3,7 +3,7 @@ import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from '.
 import { srgbToHex, hexToSrgb } from '../engine/colourConversion';
 import { samplePoint } from '../hooks/useColourSampling';
 import { sampleFields, imageFileToDataUrl } from '../engine/sampleFields';
-import { analyseHex } from '../engine/seasonalMatching';
+import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
 import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
 import type { SavedAnalysis } from '../storage/analyses';
 import { ITEM_CATEGORIES, type ItemCategory, type PhotoPick, type PhotoView, type SavedSample } from '../storage/colourHistory';
@@ -92,7 +92,8 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
     const f = sampleFields(rawHex, correctedHex, basis, prof);
     const t = target ? analyseHex(f.hex, target.id) : null;
     const targetRes = t && target ? { id: target.id, name: seasonName(target.id), match: t.primary.result.match, index: t.primary.result.similarityIndex, clothing: t.primary.clothing, ...(target.person ? { person: target.person } : {}), analysis: t } : null;
-    return { correctedHex, f, targetRes };
+    const verdict = simpleVerdict(t ?? analyseHex(f.hex));
+    return { correctedHex, f, targetRes, verdict };
   }, [rawHex, settings, basis, profileId, profiles, target]);
 
   // ---- zoom / pan / place ----
@@ -203,7 +204,6 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
   };
 
   const cropPick = { x: (pick.x - view.x) / view.w, y: (pick.y - view.y) / view.w, r: pick.r / view.w };
-  const tone = (m: string) => (/Strong|Good/.test(m) ? 'ok' : /Possible/.test(m) ? 'warn' : 'bad');
   const legacyRing = !!current && !current.pick && !current.photoOrig;
   const defaultLabel = defaultTarget ? (defaultTarget.person ? `${defaultTarget.person} (${seasonName(defaultTarget.id)})` : seasonName(defaultTarget.id)) : 'Best fit (all 12)';
   const sameAsDefault = (target?.id ?? '') === (defaultTarget?.id ?? '') && (target?.person ?? '') === (defaultTarget?.person ?? '');
@@ -245,8 +245,8 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
             <p className="pe__live small">
               <span className="sw" style={{ background: result.f.hex }} /> <span className="mono">{result.f.hex}</span>{' '}
               {result.targetRes
-                ? <><span className={`pill pill--${tone(result.targetRes.match)}`}>{result.targetRes.match}</span> <span className="muted">for {result.targetRes.person ? `${result.targetRes.person} · ` : ''}{result.targetRes.name} · index {result.targetRes.index}</span></>
-                : <><span className={`pill pill--${tone(result.f.softSummerMatch)}`}>{result.f.clothing}</span> <span className="muted">best: {result.f.bestSeasonName}</span></>}
+                ? <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <span className="muted">for {result.targetRes.person ? `${result.targetRes.person} · ` : ''}{result.targetRes.name} · index {result.targetRes.index}</span></>
+                : <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <span className="muted">for Soft Summer · best: {result.f.bestSeasonName}</span></>}
             </p>
           )}
         </section>
@@ -262,7 +262,7 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
             </div>
             {result?.targetRes && (
               <>
-                <p className="small"><strong>{result.targetRes.person ? `${result.targetRes.person} (${result.targetRes.name})` : result.targetRes.name}</strong>: <span className={`pill pill--${tone(result.targetRes.match)}`}>{result.targetRes.match}</span> · index {result.targetRes.index} · {result.targetRes.clothing}</p>
+                <p className="small"><strong>{result.targetRes.person ? `${result.targetRes.person} (${result.targetRes.name})` : result.targetRes.name}</strong>: <span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> · index {result.targetRes.index} · {result.targetRes.clothing}</p>
                 <p className="small muted">{result.targetRes.analysis.primary.reasons.join(' ')}</p>
               </>
             )}

@@ -24,7 +24,7 @@ import { syncAll } from './cloud/sync';
 import { deleteAnalysis, listAnalyses, putAnalysis, type SavedAnalysis } from './storage/analyses';
 import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from './engine/colourCorrection';
 import { describeHex, srgbToHex, hexToSrgb } from './engine/colourConversion';
-import { analyseColour, analyseHex } from './engine/seasonalMatching';
+import { analyseColour, analyseHex, simpleVerdict } from './engine/seasonalMatching';
 import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationProfile, type LightingKind } from './storage/calibrationProfiles';
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
@@ -135,12 +135,11 @@ export default function App() {
 
   const seasonChip = useMemo(() => {
     if (!measured) return null;
-    const p = measured.analysis.primary;
-    const m = p.result.match;
-    if (/Strong|Good/.test(m)) return { text: `Soft Summer · ${m.replace(' match', '')}`, tone: 'ok' as const };
-    const best = measured.analysis.best.season.id === 'soft-summer' ? p.alternative.season.name : measured.analysis.best.season.name;
-    if (/Possible/.test(m)) return { text: `Soft Summer? Borderline · closer: ${best}`, tone: 'warn' as const };
-    return { text: `Not Soft Summer · ${best}`, tone: 'bad' as const };
+    const v = simpleVerdict(measured.analysis);
+    const n = measured.analysis.primary.result.season.name;
+    if (v.level === 'fit') return { text: `FIT · ${n}`, tone: 'ok' as const };
+    if (v.level === 'close') return { text: `CLOSE · best: ${v.best}`, tone: 'warn' as const };
+    return { text: `NOT A FIT · ${v.best}`, tone: 'bad' as const };
   }, [measured]);
 
   const copy = useCallback(async (hex: string) => {
