@@ -503,3 +503,4 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .shop__filters { margin: 4px 0 8px; align-items: center; }
 .shopgrid .gal__pic { aspect-ratio: 3 / 4; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--accent, #5b7a96); text-decoration: underline; cursor: pointer; font: inherit; }
+.shotprev{position:relative;max-width:560px;margin:12px auto}
