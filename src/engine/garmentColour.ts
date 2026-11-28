@@ -5,6 +5,17 @@ const median = (a: number[]) => { const s = [...a].sort((x, y) => x - y); return
 
 export type GarmentPart = 'any' | 'top' | 'bottom';
 export interface GarmentReading { hex: string; x: number; y: number }
+/** Optional knobs for one measurement. Defaults reproduce the plain reading. */
+export interface GarmentOptions {
+  part?: GarmentPart;
+  /** Which colour cluster wins: the largest (default), the second largest, the darkest or the lightest. */
+  cluster?: 'largest' | 'second' | 'darkest' | 'lightest';
+  /** 'auto' uses the clothes model when it finds clothes; 'centre' always uses the middle of the picture minus background. */
+  area?: 'auto' | 'centre';
+  /** Share of the darkest and lightest pixels dropped as shadow/highlight, each side (default 0.1). */
+  trim?: number;
+}
+const asOpts = (o: GarmentPart | GarmentOptions | undefined): GarmentOptions => (typeof o === 'string' ? { part: o } : o ?? {});
 
 /**
  * The garment's colour from RGBA pixel data. Candidate pixels are the clothes mask (segmentation label 4) or, without a
@@ -13,9 +24,10 @@ export interface GarmentReading { hex: string; x: number; y: number }
  * tie, a pocket or a print. Shadow/highlight tails are trimmed, then the per-channel median is taken.
  * x/y is where that colour sits in the picture (0..1) so the photo editor can put its picker there.
  */
-export function garmentReading(data: Uint8ClampedArray, w: number, h: number, labels: Uint8Array | null, part: GarmentPart = 'any'): GarmentReading {
+export function garmentReading(data: Uint8ClampedArray, w: number, h: number, labels: Uint8Array | null, opt: GarmentPart | GarmentOptions = 'any'): GarmentReading {
+  const { part = 'any', cluster = 'largest', area = 'auto', trim = 0.1 } = asOpts(opt);
   let px: number[] = [];
-  if (labels) {
+  if (labels && area === 'auto') {
     for (let k = 0; k < w * h; k++) if (labels[k] === 4 && data[k * 4 + 3] > 200) px.push(k * 4);
   }
   if (px.length < w * h * 0.03) {
@@ -54,9 +66,18 @@ export function garmentReading(data: Uint8ClampedArray, w: number, h: number, la
     cen = cen.map((c, k) => (sum[k][3] ? [sum[k][0] / sum[k][3], sum[k][1] / sum[k][3], sum[k][2] / sum[k][3]] : c));
   }
   const size = [0, 0, 0]; asg.forEach((a) => size[a]++);
-  const win = size.indexOf(Math.max(...size));
+  const order = [0, 1, 2].filter((k) => size[k] > 0);
+  const L = (k: number) => 0.2126 * cen[k][0] + 0.7152 * cen[k][1] + 0.0722 * cen[k][2];
+  const bySize = [...order].sort((a, b) => size[b] - size[a]);
+  // A cluster smaller than 8% of the candidates is noise (a button, a seam), not a colour choice.
+  const real = order.filter((k) => size[k] >= px.length * 0.08);
+  const win = cluster === 'second' ? (bySize[1] ?? bySize[0])
+    : cluster === 'darkest' ? [...real].sort((a, b) => L(a) - L(b))[0] ?? bySize[0]
+    : cluster === 'lightest' ? [...real].sort((a, b) => L(b) - L(a))[0] ?? bySize[0]
+    : bySize[0];
   const mine = px.filter((_, n) => asg[n] === win).sort((a, b) => lum(a) - lum(b));
-  const lo = Math.floor(mine.length * 0.1), hi = Math.max(lo + 1, Math.ceil(mine.length * 0.9));
+  const t = Math.min(0.4, Math.max(0, trim));
+  const lo = Math.floor(mine.length * t), hi = Math.max(lo + 1, Math.ceil(mine.length * (1 - t)));
   const use = mine.slice(lo, hi);
   const hex = '#' + [0, 1, 2].map((c) => hex2(median(use.map((i) => data[i + c])))).join('').toUpperCase();
   // Picker spot: the densest 1/12-size cell of this colour, so it sits inside the garment and not on the tie across its middle.
@@ -65,14 +86,14 @@ export function garmentReading(data: Uint8ClampedArray, w: number, h: number, la
   let bc = 0; cnt.forEach((c, k) => { if (c > cnt[bc]) bc = k; });
   return { hex, x: ((bc % G) + 0.5) / G, y: (Math.floor(bc / G) + 0.5) / G };
 }
-export const garmentHexFromPixels = (data: Uint8ClampedArray, w: number, h: number, labels: Uint8Array | null, part: GarmentPart = 'any') => garmentReading(data, w, h, labels, part).hex;
+export const garmentHexFromPixels = (data: Uint8ClampedArray, w: number, h: number, labels: Uint8Array | null, opt: GarmentPart | GarmentOptions = 'any') => garmentReading(data, w, h, labels, opt).hex;
 
 /** Garment colour from an image URL / data URL. Runs the clothes segmentation when the model is available. */
-export async function garmentRead(src: string, part: GarmentPart = 'any', maxSide = 256): Promise<GarmentReading> {
+export async function garmentRead(src: string, opt: GarmentPart | GarmentOptions = 'any', maxSide = 256): Promise<GarmentReading> {
   const img = new Image(); img.src = src; await img.decode();
   const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
   const g = c.getContext('2d', { willReadFrequently: true })!; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
-  const labels = await segmentLabels(c);
-  return garmentReading(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, labels, part);
+  const labels = asOpts(opt).area === 'centre' ? null : await segmentLabels(c);
+  return garmentReading(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, labels, opt);
 }
