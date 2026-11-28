@@ -5,6 +5,7 @@ import { CameraView, type CaptureShot, type CurrentSample, SIZE_RADIUS, type Siz
 import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
 import { CalibrationPanel } from './components/CalibrationPanel';
+import { ShopTab } from './components/ShopTab';
 import { ColourHistory } from './components/ColourHistory';
 import { ColourComparison } from './components/ColourComparison';
 import { PhotoEditor } from './components/PhotoEditor';
@@ -32,7 +33,7 @@ import { getSetting, setSetting, uid } from './storage/database';
 // Five tabs (iOS guidance: 3–5). Related tools live as segments inside a tab.
 type Tab = 'scan' | 'colour' | 'face' | 'saved' | 'info';
 type ScanMode = 'camera' | 'hex' | 'calibrate';
-type SavedMode = 'colours' | 'compare';
+type SavedMode = 'colours' | 'compare' | 'shop';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'scan', label: 'Scan', icon: '◎' }, { id: 'colour', label: 'My colours', icon: '◐' }, { id: 'face', label: 'Face', icon: '☺' },
   { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'info', label: 'Guide', icon: 'i' },
@@ -236,6 +237,7 @@ export default function App() {
     <div className="seg seg--mode" role="group" aria-label="Saved view">
             <button className={`seg__btn ${savedMode === 'colours' ? 'is-on' : ''}`} onClick={() => setSavedMode('colours')}>Colours</button>
             <button className={`seg__btn ${savedMode === 'compare' ? 'is-on' : ''}`} onClick={() => setSavedMode('compare')}>Compare{compareIds.length ? ` (${compareIds.length})` : ''}</button>
+            <button className={`seg__btn ${savedMode === 'shop' ? 'is-on' : ''}`} onClick={() => setSavedMode('shop')}>Shop</button>
           </div>
   );
   return (
@@ -250,7 +252,7 @@ export default function App() {
       </header>
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
-      <main className={`main ${tab === 'saved' && savedMode === 'colours' ? 'main--wide' : ''}`}>
+      <main className={`main ${tab === 'saved' && savedMode !== 'compare' ? 'main--wide' : ''}`}>
         {tab === 'scan' && (
           <div className="seg seg--top" role="group" aria-label="Scan mode">
             <button className={`seg__btn ${scanMode === 'camera' ? 'is-on' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
@@ -283,6 +285,7 @@ export default function App() {
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
+        {tab === 'saved' && savedMode === 'shop' && <ShopTab lead={modeSeg} onToast={say} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
         {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
