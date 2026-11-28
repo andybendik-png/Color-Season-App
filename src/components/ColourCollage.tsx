@@ -3,7 +3,7 @@ import { SEASON_BY_ID, PRIMARY_SEASON } from '../data/seasons';
 import { type SavedAnalysis } from '../storage/analyses';
 import type { SavedSample } from '../storage/colourHistory';
 import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
-import { autoColumns, pickColours, recolourImage, type Swatch } from '../engine/recolour';
+import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
 
 interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void }
 
@@ -57,6 +57,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
 
     // source crop, centred on the pick, shrunk by zoomItem
     let base: ImageData | null = null;
+    let prep: ReturnType<typeof prepareRecolour> | null = null;
     if (mode === 'recolour' && img) {
       const pk = sample.pick ?? { x: 0.5, y: 0.5, r: 0.07 };
       const cw = img.naturalWidth / zoomItem, ch = img.naturalHeight / zoomItem;
@@ -66,12 +67,13 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
       const tctx = t.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)!;
       tctx.drawImage(img, sx, sy, cw, ch, 0, 0, tw, th);
       base = tctx.getImageData(0, 0, tw, th);
+      prep = prepareRecolour(base, sample.hex, tol, { x: ((pk.x * img.naturalWidth - sx) / cw) * tw, y: ((pk.y * img.naturalHeight - sy) / ch) * th });
     }
     const cache = new Map<string, ImageData>();
     tiles.forEach((t, i) => {
       const x = pad + (i % columns) * (tw + pad), y = pad + Math.floor(i / columns) * (th + lab + pad);
       if (base) {
-        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = recolourImage(base!, sample.hex, t.hex, tol); cache.set(t.hex, r); return r; })());
+        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = prep!.apply(t.hex); cache.set(t.hex, r); return r; })());
         ctx.putImageData(data, x, y);
       } else { ctx.fillStyle = t.hex; ctx.fillRect(x, y, tw, th); }
       if (labels) {
@@ -106,7 +108,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
       <div className="pe__body">
         <section className="pe__view pe__view--collage">
           <canvas ref={canvasRef} className="collage__canvas" aria-label={`Collage of ${tiles.length} colours for ${who}`} />
-          <p className="small muted">{picks.length} colours from {who}'s palette ({palette.length} available){mode === 'recolour' ? '. Recolouring is an approximation: it shifts the pixels that match the item’s colour, so similar-coloured backgrounds can change too. Lower the tolerance or zoom on the item if so.' : '.'}</p>
+          <p className="small muted">{picks.length} colours from {who}'s palette ({palette.length} available){mode === 'recolour' ? '. Recolouring finds the connected area around the picker that has the picked colour and shifts only that. Move the picker onto the item you want changed; lower the reach if neighbouring parts change, raise it if the item is only partly changed.' : '.'}</p>
         </section>
         <aside className="pe__side">
           <div className="card">
