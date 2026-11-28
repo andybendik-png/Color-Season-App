@@ -158,7 +158,7 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
   /** Photo as it will be stored: the whole photo, or (when zoomed) the visible crop plus the original for later re-editing. */
   const photoFields = (): { photo: string; photoOrig?: string; view?: PhotoView; pick: PhotoPick } => {
     const c = canvasRef.current!;
-    if (view.w >= 0.999) return { photo: src, pick };
+    if (view.w >= 0.999) return { photo: src, photoOrig: undefined, view: undefined, pick };
     const sw = view.w * c.width, sh = view.w * c.height;
     const k = Math.min(1, 720 / Math.max(sw, sh));
     const out = document.createElement('canvas');

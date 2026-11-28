@@ -96,7 +96,8 @@ async function all<T>(coll: Coll): Promise<T[]> {
   return snap.docs.map((d) => d.data() as T);
 }
 
-export const pushSample = (s: SavedSample) => put('samples', s.id, s);
+/** The full-size original (`photoOrig`) stays on this device: inline photos must keep each cloud document small. */
+export const pushSample = (s: SavedSample) => { const { photoOrig: _o, ...rest } = s; return put('samples', s.id, rest); };
 export const removeSample = (id: string) => del('samples', id);
 export const pushProfile = (p: CalibrationProfile) => put('profiles', p.id, p);
 export const removeProfile = (id: string) => del('profiles', id);
