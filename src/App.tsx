@@ -6,6 +6,7 @@ import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
 import { CalibrationPanel } from './components/CalibrationPanel';
 import { ShopTab } from './components/ShopTab';
+import { listShop, putShop } from './storage/shopStore';
 import { ColourHistory } from './components/ColourHistory';
 import { ColourComparison } from './components/ColourComparison';
 import { PhotoEditor } from './components/PhotoEditor';
@@ -57,7 +58,8 @@ export default function App() {
   const [storageOk, setStorageOk] = useState(true);
   const [hexSeed, setHexSeed] = useState('#8E9196');
   const captureRef = useRef<(() => CaptureShot | null) | null>(null);
-  const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string; pick?: { x: number; y: number } } | null>(null);
+  const [shopRev, setShopRev] = useState(0);
+  const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string; pick?: { x: number; y: number }; shopId?: string } | null>(null);
   const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front'; pick?: PhotoPick } | null>(null);
   const [defaultTarget, setDefaultTarget] = useState<TargetChoice | null>(null);
   const [galleryView, setGalleryView] = useState<GalleryView>('list');
@@ -285,7 +287,7 @@ export default function App() {
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
-        {tab === 'saved' && savedMode === 'shop' && <ShopTab lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
+        {tab === 'saved' && savedMode === 'shop' && <ShopTab rev={shopRev} lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick, shopId: p.id })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
         {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
@@ -315,6 +317,17 @@ export default function App() {
           onSave={async (v) => {
             if (v.id) { try { await updateSample(v); say('Saved'); return { ...v }; } catch { say('Could not save'); return null; } }
             const s = { ...v, id: uid(), createdAt: Date.now() };
+            if (editor.shopId) {
+              // The shop card follows the colour you placed: re-judge it and move its picker.
+              try {
+                const it = (await listShop()).find((x) => x.id === editor.shopId);
+                if (it) {
+                  const a = analyseHex(v.hex), vd = simpleVerdict(a);
+                  await putShop({ ...it, hex: v.hex, level: vd.level, best: vd.best, index: a.primary.result.similarityIndex, ...(v.photoOrig || !v.pick ? {} : { pick: { x: v.pick.x, y: v.pick.y } }) });
+                  setShopRev((n) => n + 1);
+                }
+              } catch { /* card keeps its old colour */ }
+            }
             try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved to Colours'); cloud(() => pushSample(s)); return s; } catch { say('Could not save — storage unavailable'); return null; }
           }} />
       )}

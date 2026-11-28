@@ -9,7 +9,7 @@ const TONE = { fit: 'ok', close: 'warn', no: 'bad' } as const;
 const LABEL = { fit: 'Fit', close: 'Close', no: 'Not a fit' } as const;
 
 /** Products imported from shops by the browser extension, measured and filterable by season fit. */
-export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: React.ReactNode; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void; onAdjust: (p: ShopProduct) => void }) {
+export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { rev?: number; lead?: React.ReactNode; onToast: (m: string) => void; onSaveColour: (p: ShopProduct) => void; onAdjust: (p: ShopProduct) => void }) {
   const [items, setItems] = useState<ShopProduct[]>([]);
   const [level, setLevel] = useState<Level>('all');
   const [store, setStore] = useState('all');
@@ -18,7 +18,8 @@ export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: Reac
   const cancel = useRef(false);
   const [part, setPart] = useState<GarmentPart>('any');
 
-  useEffect(() => { listShop().then(setItems).catch(() => {}); getSetting<GarmentPart | null>('shopPart', null).then((v) => v && setPart(v)).catch(() => {}); }, []);
+  useEffect(() => { listShop().then(setItems).catch(() => {}); }, [rev]);
+  useEffect(() => { getSetting<GarmentPart | null>('shopPart', null).then((v) => v && setPart(v)).catch(() => {}); }, []);
 
   const measure = async (img: string) => {
     const r = await garmentRead(img, part);
