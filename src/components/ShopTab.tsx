@@ -66,7 +66,7 @@ export function ShopTab({ lead, onToast, onSaveColour }: { lead?: React.ReactNod
     <section>
       <div className="savedbar">
         {lead}
-        <label className="btn btn--primary btn--sm savedbar__add">Import shop file<input type="file" accept="application/json,.json" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} /></label>
+        <a className="btn btn--sm" href="./colour-scanner-extension.zip" download>Get extension</a><label className="btn btn--primary btn--sm savedbar__add">Import shop file<input type="file" accept="application/json,.json" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} /></label>
         <input className="search savedbar__search" type="search" placeholder="Search title, store, season…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search products" />
         <select aria-label="Store" value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>{stores.map((s) => <option key={s}>{s}</option>)}</select>
         <span className="savedbar__count small muted">{list.length}{list.length !== items.length ? `/${items.length}` : ''}</span>
@@ -85,7 +85,7 @@ export function ShopTab({ lead, onToast, onSaveColour }: { lead?: React.ReactNod
       {items.length === 0 && !busy && (
         <div className="card">
           <h3 className="card__title">No shop products yet</h3>
-          <p className="small muted">Install the Colour Scanner browser extension (folder <code>extension/</code> in the project, see its README), open a category page in a shop such as H&amp;M shirts, click the extension, then use “Import shop file” here to load the file it saves.</p>
+          <p className="small muted"><a className="linkbtn" href="./colour-scanner-extension.zip" download>Download the browser extension (.zip)</a>, unzip it, and in Chrome/Edge/Brave open <code>chrome://extensions</code> → Developer mode → Load unpacked. Then open a category page in a shop such as H&amp;M shirts, click the extension, then use “Import shop file” here to load the file it saves.</p>
         </div>
       )}
       <ul className="gal gal--cards shopgrid">
