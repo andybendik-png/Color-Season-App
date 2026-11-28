@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
-import { garmentHex } from '../engine/garmentColour';
+import { garmentRead, type GarmentPart } from '../engine/garmentColour';
+import { getSetting, setSetting } from '../storage/database';
 import { deleteShop, listShop, parseShopFile, putShop, shopId, type ShopProduct } from '../storage/shopStore';
 
 type Level = 'all' | 'fit' | 'close' | 'no';
@@ -15,9 +16,15 @@ export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: Reac
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const cancel = useRef(false);
+  const [part, setPart] = useState<GarmentPart>('any');
 
-  useEffect(() => { listShop().then(setItems).catch(() => {}); }, []);
+  useEffect(() => { listShop().then(setItems).catch(() => {}); getSetting<GarmentPart | null>('shopPart', null).then((v) => v && setPart(v)).catch(() => {}); }, []);
 
+  const measure = async (img: string) => {
+    const r = await garmentRead(img, part);
+    const a = analyseHex(r.hex), v = simpleVerdict(a);
+    return { hex: r.hex, pick: { x: r.x, y: r.y }, level: v.level, best: v.best, index: a.primary.result.similarityIndex };
+  };
   const onFiles = async (files: FileList | null) => {
     if (!files?.length) return;
     cancel.current = false;
@@ -32,9 +39,7 @@ export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: Reac
       for (let k = 0; k < jobs.length && !cancel.current; k++) {
         const { store: st, p, id } = jobs[k];
         try {
-          const hex = await garmentHex(p.img);
-          const a = analyseHex(hex), v = simpleVerdict(a);
-          const prod: ShopProduct = { id, store: st, title: p.title, price: p.price, link: p.link, img: p.img, hex, level: v.level, best: v.best, index: a.primary.result.similarityIndex, addedAt: Date.now() };
+          const prod: ShopProduct = { id, store: st, title: p.title, price: p.price, link: p.link, img: p.img, ...(await measure(p.img)), addedAt: Date.now() };
           await putShop(prod); added.push(prod);
         } catch { /* unreadable image: skip */ }
         setBusy({ done: k + 1, total: jobs.length });
@@ -45,6 +50,15 @@ export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: Reac
       onToast(`Added ${added.length} products${skipped ? `, ${skipped} already there` : ''}`);
     } catch (e) { onToast(e instanceof Error ? e.message : 'Import failed'); }
     setBusy(null);
+  };
+  const remeasure = async () => {
+    cancel.current = false; setBusy({ done: 0, total: items.length });
+    for (let k = 0; k < items.length && !cancel.current; k++) {
+      try { await putShop({ ...items[k], ...(await measure(items[k].img)) }); } catch { /* keep old */ }
+      setBusy({ done: k + 1, total: items.length });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    setItems(await listShop()); setBusy(null); onToast('Colours re-measured');
   };
 
   const stores = useMemo(() => [...new Set(items.map((i) => i.store))].sort(), [items]);
@@ -77,6 +91,9 @@ export function ShopTab({ lead, onToast, onSaveColour, onAdjust }: { lead?: Reac
             {l === 'all' ? `All (${items.length})` : `${LABEL[l]} (${counts[l]})`}
           </button>
         ))}
+        <label className="small muted">Garment <select aria-label="Which part of the outfit to measure" value={part} onChange={(e) => { const v = e.target.value as GarmentPart; setPart(v); setSetting('shopPart', v); }}>
+          <option value="any">Whole outfit (largest colour)</option><option value="top">Top / shirt</option><option value="bottom">Trousers / skirt</option></select></label>
+        {items.length > 0 && !busy && <button className="btn btn--sm" onClick={remeasure}>Re-measure all</button>}
         {items.length > 0 && <button className="btn btn--sm" onClick={clearStore}>Remove {store === 'all' ? 'all' : 'store'}</button>}
       </div>
       {busy && (

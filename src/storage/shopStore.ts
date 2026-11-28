@@ -3,7 +3,7 @@ import { dbDelete, dbGetAll, dbPut } from './database';
 /** A product imported from a shop page by the browser extension, with its measured garment colour. */
 export interface ShopProduct {
   id: string; store: string; title: string; price?: string; link: string; img: string;
-  hex: string; level: 'fit' | 'close' | 'no'; best: string; index: number; addedAt: number;
+  hex: string; pick?: { x: number; y: number }; level: 'fit' | 'close' | 'no'; best: string; index: number; addedAt: number;
 }
 export interface ShopImportItem { title: string; price?: string; link: string; img: string }
 export interface ShopImportFile { store: string; products: ShopImportItem[] }

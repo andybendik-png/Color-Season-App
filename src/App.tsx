@@ -57,7 +57,7 @@ export default function App() {
   const [storageOk, setStorageOk] = useState(true);
   const [hexSeed, setHexSeed] = useState('#8E9196');
   const captureRef = useRef<(() => CaptureShot | null) | null>(null);
-  const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string } | null>(null);
+  const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string; pick?: { x: number; y: number } } | null>(null);
   const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front'; pick?: PhotoPick } | null>(null);
   const [defaultTarget, setDefaultTarget] = useState<TargetChoice | null>(null);
   const [galleryView, setGalleryView] = useState<GalleryView>('list');
@@ -161,7 +161,7 @@ export default function App() {
       ...(extra.photo ? { photo: extra.photo } : {}), ...(extra.category ? { category: extra.category } : {}),
       ...(extra.photo && extra.pick ? { pick: extra.pick } : {}), ...(extra.notes ? { notes: extra.notes } : {}), ...(extra.camera ? { camera: extra.camera } : {}),
     };
-    try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
+    try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved to Colours'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
   }, [say, cloud]);
 
   const openSaveSheet = (rawHex: string, correctedHex: string, used: 'corrected' | 'raw', source: SavedSample['source'], stability: string | undefined, profile: CalibrationProfile | null, photo: string | null, camera?: 'rear' | 'front', pick?: PhotoPick) => {
@@ -285,7 +285,7 @@ export default function App() {
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
-        {tab === 'saved' && savedMode === 'shop' && <ShopTab lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
+        {tab === 'saved' && savedMode === 'shop' && <ShopTab lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} />}
         {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
@@ -310,12 +310,12 @@ export default function App() {
           }} />
       )}
       {editor && (
-        <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId}
+        <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} initialPick={editor.pick} profiles={profiles} activeId={activeId}
           defaultTarget={defaultTarget} onDefaultTarget={(t) => { changeDefaultTarget(t); say('Default saved'); }} onClose={() => setEditor(null)}
           onSave={async (v) => {
             if (v.id) { try { await updateSample(v); say('Saved'); return { ...v }; } catch { say('Could not save'); return null; } }
             const s = { ...v, id: uid(), createdAt: Date.now() };
-            try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); return s; } catch { say('Could not save — storage unavailable'); return null; }
+            try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved to Colours'); cloud(() => pushSample(s)); return s; } catch { say('Could not save — storage unavailable'); return null; }
           }} />
       )}
       {collage && <ColourCollage sample={collage} people={analyses} defaultTarget={defaultTarget} onClose={() => setCollage(null)} onToast={say}

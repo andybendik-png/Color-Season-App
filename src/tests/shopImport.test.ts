@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { garmentHexFromPixels } from '../engine/garmentColour';
+import { garmentHexFromPixels, garmentReading } from '../engine/garmentColour';
 import { parseShopFile, shopId } from '../storage/shopStore';
 
 function img(w: number, h: number, bg: [number, number, number], fg: [number, number, number]) {
@@ -16,6 +16,17 @@ function img(w: number, h: number, bg: [number, number, number], fg: [number, nu
 describe('garmentHexFromPixels', () => {
   it('returns the garment colour, ignoring a white backdrop', () => {
     expect(garmentHexFromPixels(img(40, 60, [255, 255, 255], [90, 120, 150]), 40, 60, null)).toBe('#5A7896');
+  });
+});
+
+describe('garmentReading', () => {
+  it('picks the shirt, not the tie', () => {
+    const w = 60, h = 80, d = img(w, h, [255, 255, 255], [90, 120, 150]);
+    for (let y = 30; y < 55; y++) for (let x = 27; x < 33; x++) { const i = (y * w + x) * 4; d[i] = 170; d[i + 1] = 30; d[i + 2] = 40; }
+    const r = garmentReading(d, w, h, null);
+    expect(r.hex).toBe('#5A7896');
+    const px = Math.floor(r.x * w), py = Math.floor(r.y * h), i = (py * w + px) * 4;
+    expect([d[i], d[i + 1], d[i + 2]]).toEqual([90, 120, 150]); // picker lands on shirt cloth
   });
 });
 

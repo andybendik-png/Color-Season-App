@@ -18,6 +18,8 @@ interface Props {
   /** Existing sample being edited, or null when `photo` is a fresh upload. */
   sample: SavedSample | null;
   photo: string;
+  /** Where to put the picker on a fresh photo (0..1), e.g. on the garment. */
+  initialPick?: { x: number; y: number };
   people: SavedAnalysis[];
   profiles: CalibrationProfile[];
   activeId: string | null;
@@ -35,7 +37,7 @@ const clampView = (v: View): View => {
 };
 
 /** Move the colour picker on a saved or uploaded photo (with zoom), judge it against a season, and match the colour to reality. */
-export function PhotoEditor({ people, sample, photo, profiles, activeId, defaultTarget, onDefaultTarget, onSave, onClose }: Props) {
+export function PhotoEditor({ people, sample, photo, initialPick, profiles, activeId, defaultTarget, onDefaultTarget, onSave, onClose }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -46,7 +48,7 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
   const [ready, setReady] = useState(false);
   const [view, setView] = useState<View>(() => (sample?.photoOrig && sample.view ? clampView(sample.view) : { x: 0, y: 0, w: 1 }));
   const [pick, setPick] = useState<PhotoPick>(() => {
-    const p = sample?.pick ?? { x: 0.5, y: 0.5, r: PICK_RADIUS.M };
+    const p = sample?.pick ?? { x: initialPick?.x ?? 0.5, y: initialPick?.y ?? 0.5, r: PICK_RADIUS.M };
     const v = sample?.photoOrig && sample.view ? sample.view : null;
     return v ? { x: v.x + p.x * v.w, y: v.y + p.y * v.w, r: p.r * v.w } : p;
   });
