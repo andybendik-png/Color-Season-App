@@ -8,6 +8,9 @@ import { CalibrationPanel } from './components/CalibrationPanel';
 import { ColourHistory } from './components/ColourHistory';
 import { ColourComparison } from './components/ColourComparison';
 import { PhotoEditor } from './components/PhotoEditor';
+import { ColourCollage } from './components/ColourCollage';
+import type { TargetChoice } from './components/SeasonTargetSelect';
+import type { GalleryView } from './components/ColourHistory';
 import { imageFileToDataUrl } from './engine/sampleFields';
 import { HexAnalyser } from './components/HexAnalyser';
 import { InfoPanel } from './components/InfoPanel';
@@ -55,6 +58,9 @@ export default function App() {
   const captureRef = useRef<(() => CaptureShot | null) | null>(null);
   const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string } | null>(null);
   const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front'; pick?: PhotoPick } | null>(null);
+  const [defaultTarget, setDefaultTarget] = useState<TargetChoice | null>(null);
+  const [galleryView, setGalleryView] = useState<GalleryView>('list');
+  const [collage, setCollage] = useState<SavedSample | null>(null);
   const [lastCategory, setLastCategory] = useState<ItemCategory | null>(null);
   const [analyses, setAnalyses] = useState<SavedAnalysis[]>([]);
   const [user, setUser] = useState<CloudUser | null>(null);
@@ -77,6 +83,8 @@ export default function App() {
         setBasis(await getSetting('basis', 'corrected'));
         { const r = await getSetting<number | null>('radiusPx', null); setRadius(r ?? SIZE_RADIUS[await getSetting<SizeKey>('size', 'M')]); }
         setLastCategory(await getSetting<ItemCategory | null>('lastCategory', null));
+        setDefaultTarget(await getSetting<TargetChoice | null>('defaultTarget', null));
+        setGalleryView(await getSetting<GalleryView>('galleryView', 'list'));
         setFaceProfile({ ...DEFAULT_PROFILE, ...(await getSetting<Partial<FaceProfile>>('faceProfile', {})) });
       } catch { setStorageOk(false); }
     })();
@@ -170,6 +178,7 @@ export default function App() {
       live ? (camera.facing === 'user' ? 'front' : 'rear') : undefined, shot?.pick);
   };
 
+  const changeDefaultTarget = (t: TargetChoice | null) => { setDefaultTarget(t); setSetting('defaultTarget', t); };
   const updateSample = async (s0: SavedSample) => { const s = { ...s0, updatedAt: Date.now() }; await putSample(s); setSamples((x) => x.map((y) => (y.id === s.id ? s : y))); cloud(() => pushSample(s)); };
   const dropSample = async (id: string) => { await deleteSample(id); setSamples((x) => x.filter((y) => y.id !== id)); setCompareIds((c) => c.filter((y) => y !== id)); cloud(() => removeSample(id)); };
   const toggleCompare = (id: string) => setCompareIds((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
@@ -270,6 +279,8 @@ export default function App() {
         {tab === 'saved' && savedMode === 'colours' && (
           <ColourHistory samples={samples} compareIds={compareIds} onToggleCompare={toggleCompare} onUpdate={updateSample} onDelete={dropSample}
             onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport}
+            people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
+            view={galleryView} onView={(v) => { setGalleryView(v); setSetting('galleryView', v); }} onGenerate={setCollage}
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
@@ -296,14 +307,15 @@ export default function App() {
           }} />
       )}
       {editor && (
-        <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId} onCancel={() => setEditor(null)}
+        <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} profiles={profiles} activeId={activeId}
+          defaultTarget={defaultTarget} onDefaultTarget={(t) => { changeDefaultTarget(t); say('Default saved'); }} onClose={() => setEditor(null)}
           onSave={async (v) => {
-            setEditor(null);
-            if (editor.sample) { await updateSample(v); say('Picker updated'); return; }
+            if (v.id) { try { await updateSample(v); say('Saved'); return { ...v }; } catch { say('Could not save'); return null; } }
             const s = { ...v, id: uid(), createdAt: Date.now() };
-            try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); } catch { say('Could not save — storage unavailable'); }
+            try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); return s; } catch { say('Could not save — storage unavailable'); return null; }
           }} />
       )}
+      {collage && <ColourCollage sample={collage} people={analyses} defaultTarget={defaultTarget} onClose={() => setCollage(null)} onToast={say} />}
       {accountOpen && <AccountPanel user={user} syncing={syncing} lastSync={lastSync} onSync={doSync} onClose={() => setAccountOpen(false)} />}
 
       <nav className="tabbar" aria-label="Sections">

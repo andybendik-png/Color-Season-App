@@ -1,0 +1,158 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SEASON_BY_ID, PRIMARY_SEASON } from '../data/seasons';
+import { type SavedAnalysis } from '../storage/analyses';
+import type { SavedSample } from '../storage/colourHistory';
+import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
+import { autoColumns, pickColours, recolourImage, type Swatch } from '../engine/recolour';
+
+interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void }
+
+/** "Generate season fitting colours": the item (recoloured) or plain swatches in colours from a season's palette. */
+export function ColourCollage({ sample, people, defaultTarget, onClose, onToast }: Props) {
+  const [target, setTarget] = useState<TargetChoice | null>(sample.target ? { id: sample.target.id, person: sample.target.person } : defaultTarget ?? { id: PRIMARY_SEASON });
+  const hasPhoto = !!sample.photo;
+  const [mode, setMode] = useState<'recolour' | 'swatch'>(hasPhoto ? 'recolour' : 'swatch');
+  const [n, setN] = useState(12);
+  const [cols, setCols] = useState(0);
+  const [tile, setTile] = useState(260);
+  const [gap, setGap] = useState(8);
+  const [labels, setLabels] = useState(true);
+  const [dark, setDark] = useState(false);
+  const [original, setOriginal] = useState(true);
+  const [variety, setVariety] = useState(40);
+  const [seed, setSeed] = useState(1);
+  const [tol, setTol] = useState(0.5);
+  const [zoomItem, setZoomItem] = useState(1);
+  const [anchorMode, setAnchorMode] = useState<'item' | 'custom'>('item');
+  const [custom, setCustom] = useState('#8a9bb5');
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!sample.photo) return;
+    const i = new Image(); i.onload = () => setImg(i); i.src = sample.photo;
+  }, [sample.photo]);
+
+  const seasonId = target?.id ?? PRIMARY_SEASON;
+  const palette: Swatch[] = useMemo(() => SEASON_BY_ID[seasonId].palette.map(([name, hex]) => ({ name, hex })), [seasonId]);
+  const anchor = anchorMode === 'item' ? sample.hex : custom;
+  const nEff = Math.min(n, palette.length);
+  const picks = useMemo(() => pickColours(palette, nEff, anchor, variety, seed), [palette, nEff, anchor, variety, seed]);
+  const aspect = mode === 'recolour' && img ? img.naturalWidth / img.naturalHeight : 1;
+  const tiles: { hex: string; label: string; orig?: boolean }[] = useMemo(() => [
+    ...(original ? [{ hex: sample.hex, label: 'Original', orig: true }] : []),
+    ...picks.map((p) => ({ hex: p.hex, label: p.name })),
+  ], [original, picks, sample.hex]);
+  const columns = cols || autoColumns(tiles.length, aspect);
+
+  useEffect(() => {
+    const c = canvasRef.current; if (!c) return;
+    if (mode === 'recolour' && !img) return;
+    const tw = tile, th = Math.round(tile / aspect);
+    const rows = Math.ceil(tiles.length / columns), pad = gap;
+    const lab = labels ? 34 : 0;
+    c.width = pad + columns * (tw + pad); c.height = pad + rows * (th + lab + pad);
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = dark ? '#16181c' : '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
+
+    // source crop, centred on the pick, shrunk by zoomItem
+    let base: ImageData | null = null;
+    if (mode === 'recolour' && img) {
+      const pk = sample.pick ?? { x: 0.5, y: 0.5, r: 0.07 };
+      const cw = img.naturalWidth / zoomItem, ch = img.naturalHeight / zoomItem;
+      const sx = Math.min(img.naturalWidth - cw, Math.max(0, pk.x * img.naturalWidth - cw / 2));
+      const sy = Math.min(img.naturalHeight - ch, Math.max(0, pk.y * img.naturalHeight - ch / 2));
+      const t = document.createElement('canvas'); t.width = tw; t.height = th;
+      const tctx = t.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)!;
+      tctx.drawImage(img, sx, sy, cw, ch, 0, 0, tw, th);
+      base = tctx.getImageData(0, 0, tw, th);
+    }
+    const cache = new Map<string, ImageData>();
+    tiles.forEach((t, i) => {
+      const x = pad + (i % columns) * (tw + pad), y = pad + Math.floor(i / columns) * (th + lab + pad);
+      if (base) {
+        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = recolourImage(base!, sample.hex, t.hex, tol); cache.set(t.hex, r); return r; })());
+        ctx.putImageData(data, x, y);
+      } else { ctx.fillStyle = t.hex; ctx.fillRect(x, y, tw, th); }
+      if (labels) {
+        ctx.fillStyle = dark ? '#e8eaee' : '#1f2328'; ctx.font = `600 ${Math.max(11, Math.round(tw / 20))}px system-ui, sans-serif`; ctx.textBaseline = 'top';
+        ctx.fillText(t.label.length > 26 ? t.label.slice(0, 25) + '…' : t.label, x, y + th + 4, tw);
+        ctx.fillStyle = dark ? '#9aa0a8' : '#6b7280'; ctx.font = `${Math.max(10, Math.round(tw / 24))}px ui-monospace, monospace`;
+        ctx.fillText(t.hex.toUpperCase(), x, y + th + 4 + Math.max(13, Math.round(tw / 18)), tw);
+      }
+    });
+  }, [tiles, columns, tile, gap, labels, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick]);
+
+  const download = () => canvasRef.current?.toBlob((b) => {
+    if (!b) return onToast('Could not create the image');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+    a.download = `${sample.name.replace(/[^\w-]+/g, '_') || 'colours'}-${seasonId}.png`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, 'image/png');
+  const copyHex = async () => { try { await navigator.clipboard.writeText(picks.map((p) => `${p.name} ${p.hex}`).join('\n')); onToast('Colours copied'); } catch { onToast('Copy not available'); } };
+  const who = target?.person ? `${target.person} (${seasonName(seasonId)})` : seasonName(seasonId);
+
+  return (
+    <div className="pe" role="dialog" aria-modal="true" aria-label="Season fitting colours">
+      <header className="pe__bar">
+        <h2 className="pe__title">Season fitting colours · {sample.name}</h2>
+        <div className="pe__actions">
+          <button className="btn btn--primary btn--sm" onClick={download}>Download PNG</button>
+          <button className="btn btn--sm" onClick={copyHex}>Copy colour list</button>
+          <button className="btn btn--sm" onClick={() => setSeed((s) => s + 1)}>Shuffle</button>
+          <button className="btn btn--sm" onClick={onClose}>Close</button>
+        </div>
+      </header>
+      <div className="pe__body">
+        <section className="pe__view pe__view--collage">
+          <canvas ref={canvasRef} className="collage__canvas" aria-label={`Collage of ${tiles.length} colours for ${who}`} />
+          <p className="small muted">{picks.length} colours from {who}'s palette ({palette.length} available){mode === 'recolour' ? '. Recolouring is an approximation: it shifts the pixels that match the item’s colour, so similar-coloured backgrounds can change too. Lower the tolerance or zoom on the item if so.' : '.'}</p>
+        </section>
+        <aside className="pe__side">
+          <div className="card">
+            <SeasonTargetSelect people={people} value={target} onChange={(t) => setTarget(t ?? { id: PRIMARY_SEASON })} label="Palette from" />
+            <div className="seg" role="group" aria-label="Mode">
+              <button className={`seg__btn ${mode === 'recolour' ? 'is-on' : ''}`} disabled={!hasPhoto} onClick={() => setMode('recolour')}>Recolour item</button>
+              <button className={`seg__btn ${mode === 'swatch' ? 'is-on' : ''}`} onClick={() => setMode('swatch')}>Swatches only</button>
+            </div>
+            {!hasPhoto && <p className="small muted">This colour has no photo, so only swatches are possible.</p>}
+          </div>
+          <div className="card">
+            <label className="slider"><span className="slider__top"><span>How many colours</span><span className="mono">{nEff}{n > palette.length ? ` (max ${palette.length})` : ''}</span></span>
+              <input type="range" min={1} max={48} value={n} onChange={(e) => setN(Number(e.target.value))} /></label>
+            <label className="slider"><span className="slider__top"><span>Variety</span><span className="mono">{variety}%</span></span>
+              <input type="range" min={0} max={100} value={variety} onChange={(e) => setVariety(Number(e.target.value))} /></label>
+            <p className="small muted">Low: only colours closest to the anchor. High: many different colours from the palette.</p>
+            <div className="seg" role="group" aria-label="Closest to">
+              <button className={`seg__btn ${anchorMode === 'item' ? 'is-on' : ''}`} onClick={() => setAnchorMode('item')}>Close to this item</button>
+              <button className={`seg__btn ${anchorMode === 'custom' ? 'is-on' : ''}`} onClick={() => setAnchorMode('custom')}>Close to…</button>
+            </div>
+            {anchorMode === 'custom' && <label className="field"><span>Colour I prefer</span><input type="color" value={custom} onChange={(e) => setCustom(e.target.value)} /></label>}
+            <label className="check"><input type="checkbox" checked={original} onChange={(e) => setOriginal(e.target.checked)} /> Include the original</label>
+          </div>
+          <div className="card">
+            <label className="field"><span>Columns</span>
+              <select value={cols} onChange={(e) => setCols(Number(e.target.value))}>
+                <option value={0}>Auto ({autoColumns(tiles.length, aspect)})</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((c) => <option key={c} value={c}>{c}</option>)}
+              </select></label>
+            <label className="slider"><span className="slider__top"><span>Tile size</span><span className="mono">{tile}px</span></span>
+              <input type="range" min={120} max={480} step={20} value={tile} onChange={(e) => setTile(Number(e.target.value))} /></label>
+            <label className="slider"><span className="slider__top"><span>Gap</span><span className="mono">{gap}px</span></span>
+              <input type="range" min={0} max={32} value={gap} onChange={(e) => setGap(Number(e.target.value))} /></label>
+            <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Colour names and HEX</label>
+            <label className="check"><input type="checkbox" checked={dark} onChange={(e) => setDark(e.target.checked)} /> Dark background</label>
+          </div>
+          {mode === 'recolour' && (
+            <div className="card">
+              <label className="slider"><span className="slider__top"><span>Zoom on item</span><span className="mono">{zoomItem.toFixed(1)}×</span></span>
+                <input type="range" min={1} max={4} step={0.1} value={zoomItem} onChange={(e) => setZoomItem(Number(e.target.value))} /></label>
+              <label className="slider"><span className="slider__top"><span>Recolour reach</span><span className="mono">{Math.round(tol * 100)}%</span></span>
+                <input type="range" min={0} max={1} step={0.05} value={tol} onChange={(e) => setTol(Number(e.target.value))} /></label>
+            </div>
+          )}
+        </aside>
+      </div>
+    </div>
+  );
+}

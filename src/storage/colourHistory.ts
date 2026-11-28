@@ -11,6 +11,9 @@ export interface PhotoPick { x: number; y: number; r: number }
 /** The season this photo colour was judged against (chosen by the user, possibly via a saved person). */
 export interface SeasonTarget { id: SubSeasonId; name: string; match: MatchLabel; index: number; clothing: ClothingVerdict; person?: string }
 
+/** The visible window on the original photo when saved zoomed: x, y = top-left as fractions, w = width (and height) as a fraction. Zoom = 1 / w. */
+export interface PhotoView { x: number; y: number; w: number }
+
 export interface SavedSample {
   id: string;
   createdAt: number;
@@ -39,6 +42,8 @@ export interface SavedSample {
   camera?: 'rear' | 'front';    // which camera took the reading
   target?: SeasonTarget;        // season (or person's season) the user chose to judge this colour against
   pick?: PhotoPick;             // picker position on `photo`; photos with a pick are stored clean (no ring drawn in)
+  photoOrig?: string;           // full uploaded photo, kept only when `photo` is a zoomed crop of it
+  view?: PhotoView;             // the crop window of `photoOrig` that `photo` shows
 }
 
 export const ITEM_CATEGORIES = [

@@ -17,7 +17,7 @@ export function sampleFields(rawHex: string, correctedHex: string, used: 'correc
 }
 
 /** Downscale an uploaded image to a JPEG data URL (longest side <= 720 px), honouring EXIF rotation. */
-export async function imageFileToDataUrl(file: File, max = 720): Promise<string> {
+export async function imageFileToDataUrl(file: File, max = 1280): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();

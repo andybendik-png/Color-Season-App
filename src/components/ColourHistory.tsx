@@ -1,8 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ITEM_CATEGORIES, type ItemCategory, type SavedSample } from '../storage/colourHistory';
 import { fmtDate, fmt } from './format';
 import { analyseHex } from '../engine/seasonalMatching';
 import { PhotoRing } from './PhotoRing';
+import { SeasonTargetSelect, type TargetChoice } from './SeasonTargetSelect';
+import type { SavedAnalysis } from '../storage/analyses';
+
+export type GalleryView = 'tiles' | 'cards' | 'list' | 'full';
+const VIEWS: [GalleryView, string][] = [['tiles', 'Photos'], ['cards', 'Cards'], ['list', 'List'], ['full', 'Full detail']];
+const toneOf = (m: string) => (/Strong|Good/.test(m) ? 'ok' : /Possible/.test(m) ? 'warn' : 'bad');
+/** Fit label + season shown on a compact item: against its chosen season/person if it has one, else Soft Summer. */
+const fitOf = (s: SavedSample) => s.target
+  ? { label: s.target.match, season: s.target.person ? `${s.target.person} · ${s.target.name}` : s.target.name, tone: toneOf(s.target.match) }
+  : { label: s.clothing, season: 'Soft Summer', tone: toneOf(s.softSummerMatch) };
+const focus = (s: SavedSample) => (s.pick ? `${(s.pick.x * 100).toFixed(1)}% ${(s.pick.y * 100).toFixed(1)}%` : 'center');
 
 type Filter = 'all' | 'palette' | 'fits' | 'borderline' | 'not';
 interface Props {
@@ -17,9 +28,18 @@ interface Props {
   onImport: (file: File) => void;
   onEditPhoto: (s: SavedSample) => void;
   onUploadPhoto: (file: File) => void;
+  onGenerate: (s: SavedSample) => void;
+  people: SavedAnalysis[];
+  defaultTarget: TargetChoice | null;
+  onDefaultTarget: (t: TargetChoice | null) => void;
+  view: GalleryView;
+  onView: (v: GalleryView) => void;
 }
 
-export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto }: Props) {
+export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto, onGenerate, people, defaultTarget, onDefaultTarget, view, onView }: Props) {
+  const [menu, setMenu] = useState<{ s: SavedSample; x: number; y: number } | null>(null);
+  const openMenu = (s: SavedSample, x: number, y: number) => setMenu({ s, x: Math.min(x, window.innerWidth - 230), y: Math.min(y, window.innerHeight - 270) });
+  useEffect(() => { if (!menu) return; const c = () => setMenu(null); window.addEventListener('scroll', c, true); window.addEventListener('resize', c); return () => { window.removeEventListener('scroll', c, true); window.removeEventListener('resize', c); }; }, [menu]);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [editing, setEditing] = useState<string | null>(null);
@@ -46,6 +66,10 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
         <label className="btn btn--primary btn--block">+ Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
       </div>
       <div className="toolbar">
+        <SeasonTargetSelect people={people} value={defaultTarget} onChange={onDefaultTarget} label="Default season to judge against (used for new photos)" />
+        <div className="seg" role="group" aria-label="Gallery view">
+          {VIEWS.map(([k, l]) => <button key={k} className={`seg__btn ${view === k ? 'is-on' : ''}`} onClick={() => onView(k)} aria-pressed={view === k}>{l}</button>)}
+        </div>
         <input className="search" type="search" placeholder="Search name, HEX, season…" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="chips" role="group" aria-label="Filter">
           {([['all', 'All'], ['palette', 'My palette'], ['fits', 'Fits Soft Summer'], ['borderline', 'Borderline'], ['not', 'Not recommended']] as [Filter, string][]).map(([k, l]) => (
@@ -70,49 +94,89 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
       {filter === 'palette' && list.length > 0 && (
         <div className="palette-strip" aria-label="Personal palette">{list.map((s) => <span key={s.id} style={{ background: s.hex }} title={`${s.name} ${s.hex}`} />)}</div>
       )}
+      {view === 'full' ? (
       <ul className="hist">
-        {list.map((s) => (
-          <li key={s.id} className="hist__item">
-            <div className="hist__thumb">
-              {s.photo
-                ? <button className="hist__photo" onClick={() => setViewing(s)} aria-label={`View photo of ${s.name}`}><img src={s.photo} alt="" /></button>
-                : <button className="hist__sw" style={{ background: s.hex }} onClick={() => onOpen(s)} aria-label={`Open ${s.name}`} />}
-              {s.photo && <button className="hist__chip" style={{ background: s.hex }} onClick={() => onOpen(s)} aria-label={`Analyse ${s.hex}`} />}
-            </div>
-            <div className="hist__main">
-              {editing === s.id ? (
-                <input className="hist__rename" defaultValue={s.name} autoFocus
-                  onBlur={(e) => { setEditing(null); const v = e.target.value.trim(); if (v && v !== s.name) onUpdate({ ...s, name: v }); }}
-                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
-              ) : <button className="hist__name" onClick={() => setEditing(s.id)} title="Rename">{s.name}</button>}
-              <p className="mono small"><button className="linkbtn mono" onClick={() => onCopy(s.hex)}>{s.hex}</button> · RGB {s.rgb.r},{s.rgb.g},{s.rgb.b}</p>
-              <p className="small"><span className={`pill pill--${/Strong|Good/.test(s.softSummerMatch) ? 'ok' : /Possible/.test(s.softSummerMatch) ? 'warn' : 'bad'}`}>{s.clothing}</span> <span className="muted">Best: {s.bestSeasonName} · index {s.softSummerIndex}</span></p>
-              <p className="small">
-                <select className="hist__cat" value={s.category ?? ''} onChange={(e) => onUpdate({ ...s, category: (e.target.value || undefined) as ItemCategory | undefined })} aria-label="Item type">
-                  <option value="">+ Item type</option>
-                  {ITEM_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-                {s.camera === 'front' && <span className="muted"> · selfie camera</span>}
-              </p>
-              {s.target && <p className="small"><span className={`pill pill--${/Strong|Good/.test(s.target.match) ? 'ok' : /Possible/.test(s.target.match) ? 'warn' : 'bad'}`}>{s.target.match}</span> <span className="muted">for {s.target.person ? `${s.target.person} · ` : ''}{s.target.name} · index {s.target.index}</span></p>}
-              {s.notes && <p className="small muted">{s.notes}</p>}
-              <p className="small muted">{fmtDate(s.createdAt)} · {s.basis === 'corrected' && s.profile ? `Profile: ${s.profile.name}` : 'Raw camera'}{s.rawHex !== s.hex ? ` · raw ${s.rawHex}` : ''}</p>
-            </div>
-            <div className="hist__actions">
+          {list.map((s) => (
+            <li key={s.id} className="hist__item">
+              <div className="hist__thumb">
+                {s.photo
+                  ? <button className="hist__photo" onClick={() => setViewing(s)} aria-label={`View photo of ${s.name}`}><img src={s.photo} alt="" /></button>
+                  : <button className="hist__sw" style={{ background: s.hex }} onClick={() => onOpen(s)} aria-label={`Open ${s.name}`} />}
+                {s.photo && <button className="hist__chip" style={{ background: s.hex }} onClick={() => onOpen(s)} aria-label={`Analyse ${s.hex}`} />}
+              </div>
+              <div className="hist__main">
+                {editing === s.id ? (
+                  <input className="hist__rename" defaultValue={s.name} autoFocus
+                    onBlur={(e) => { setEditing(null); const v = e.target.value.trim(); if (v && v !== s.name) onUpdate({ ...s, name: v }); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+                ) : <button className="hist__name" onClick={() => setEditing(s.id)} title="Rename">{s.name}</button>}
+                <p className="mono small"><button className="linkbtn mono" onClick={() => onCopy(s.hex)}>{s.hex}</button> · RGB {s.rgb.r},{s.rgb.g},{s.rgb.b}</p>
+                <p className="small"><span className={`pill pill--${/Strong|Good/.test(s.softSummerMatch) ? 'ok' : /Possible/.test(s.softSummerMatch) ? 'warn' : 'bad'}`}>{s.clothing}</span> <span className="muted">Best: {s.bestSeasonName} · index {s.softSummerIndex}</span></p>
+                <p className="small">
+                  <select className="hist__cat" value={s.category ?? ''} onChange={(e) => onUpdate({ ...s, category: (e.target.value || undefined) as ItemCategory | undefined })} aria-label="Item type">
+                    <option value="">+ Item type</option>
+                    {ITEM_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  {s.camera === 'front' && <span className="muted"> · selfie camera</span>}
+                </p>
+                {s.target && <p className="small"><span className={`pill pill--${/Strong|Good/.test(s.target.match) ? 'ok' : /Possible/.test(s.target.match) ? 'warn' : 'bad'}`}>{s.target.match}</span> <span className="muted">for {s.target.person ? `${s.target.person} · ` : ''}{s.target.name} · index {s.target.index}</span></p>}
+                {s.notes && <p className="small muted">{s.notes}</p>}
+                <p className="small muted">{fmtDate(s.createdAt)} · {s.basis === 'corrected' && s.profile ? `Profile: ${s.profile.name}` : 'Raw camera'}{s.rawHex !== s.hex ? ` · raw ${s.rawHex}` : ''}</p>
+              </div>
+              <div className="hist__actions">
+                <button className="iconbtn" onClick={() => onGenerate(s)} title="Generate season fitting colours" aria-label={`Generate season fitting colours for ${s.name}`}>✦</button>
               {s.photo && <button className="iconbtn" onClick={() => onEditPhoto(s)} title="Move colour picker on photo" aria-label={`Move colour picker for ${s.name}`}>◎</button>}
-              <button className={`iconbtn ${s.inPalette ? 'is-on' : ''}`} onClick={() => onUpdate({ ...s, inPalette: !s.inPalette })} aria-pressed={s.inPalette} title="Personal palette">{s.inPalette ? '★' : '☆'}</button>
-              <button className={`iconbtn ${compareIds.includes(s.id) ? 'is-on' : ''}`} onClick={() => onToggleCompare(s.id)} aria-pressed={compareIds.includes(s.id)} title="Add to comparison">⇄</button>
-              <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm(`Delete "${s.name}"?`)) onDelete(s.id); }} title="Delete">✕</button>
-            </div>
-          </li>
-        ))}
-      </ul>
+                <button className={`iconbtn ${s.inPalette ? 'is-on' : ''}`} onClick={() => onUpdate({ ...s, inPalette: !s.inPalette })} aria-pressed={s.inPalette} title="Personal palette">{s.inPalette ? '★' : '☆'}</button>
+                <button className={`iconbtn ${compareIds.includes(s.id) ? 'is-on' : ''}`} onClick={() => onToggleCompare(s.id)} aria-pressed={compareIds.includes(s.id)} title="Add to comparison">⇄</button>
+                <button className="iconbtn iconbtn--danger" onClick={() => { if (confirm(`Delete "${s.name}"?`)) onDelete(s.id); }} title="Delete">✕</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className={`gal gal--${view}`}>
+          {list.map((s) => {
+            const f = fitOf(s);
+            return (
+              <li key={s.id} className="gal__item" onContextMenu={(e) => { e.preventDefault(); openMenu(s, e.clientX, e.clientY); }}>
+                <button className={`gal__pic gal__pic--${f.tone}`} onClick={() => (s.photo ? setViewing(s) : onOpen(s))} aria-label={`Open ${s.name}`}
+                  style={s.photo ? undefined : { background: s.hex }}>
+                  {s.photo && <img src={s.photo} alt="" style={{ objectPosition: focus(s) }} loading="lazy" />}
+                  <span className="gal__dot" style={{ background: s.hex }} />
+                </button>
+                {view !== 'tiles' && (
+                  <div className="gal__meta">
+                    <p className="gal__name">{s.name}</p>
+                    <p className="small"><span className={`pill pill--${f.tone}`}>{f.label}</span></p>
+                    <p className="small muted gal__season">{f.season}</p>
+                  </div>
+                )}
+                <button className="iconbtn gal__more" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(s, r.left - 150, r.bottom + 4); }} aria-label={`Actions for ${s.name}`} aria-haspopup="menu">⋯</button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {menu && (
+        <div className="ctx__veil" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
+          <div className="ctx" role="menu" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+            <button role="menuitem" onClick={() => { onGenerate(menu.s); setMenu(null); }}>Generate season fitting colours</button>
+            {menu.s.photo && <button role="menuitem" onClick={() => { onEditPhoto(menu.s); setMenu(null); }}>Move picker / adjust</button>}
+            <button role="menuitem" onClick={() => { onOpen(menu.s); setMenu(null); }}>Analyse colour</button>
+            <button role="menuitem" onClick={() => { onCopy(menu.s.hex); setMenu(null); }}>Copy {menu.s.hex}</button>
+            <button role="menuitem" onClick={() => { onUpdate({ ...menu.s, inPalette: !menu.s.inPalette }); setMenu(null); }}>{menu.s.inPalette ? 'Remove from palette ★' : 'Add to palette ☆'}</button>
+            <button role="menuitem" onClick={() => { onToggleCompare(menu.s.id); setMenu(null); }}>{compareIds.includes(menu.s.id) ? 'Remove from compare' : 'Compare'}</button>
+            <button role="menuitem" className="ctx__danger" onClick={() => { const m = menu.s; setMenu(null); if (confirm(`Delete "${m.name}"?`)) onDelete(m.id); }}>Delete</button>
+          </div>
+        </div>
+      )}
       {viewing && (
         <div className="sheet" role="dialog" aria-modal="true" aria-label={viewing.name} onClick={() => setViewing(null)}>
           <div className="sheet__panel" onClick={(e) => e.stopPropagation()}>
             <div className="sheet__head"><h2 className="card__title">{viewing.name}</h2><button className="linkbtn" onClick={() => setViewing(null)}>Close</button></div>
             <PhotoWithBadges sample={viewing} />
             <p className="small"><span className="sw" style={{ background: viewing.hex }} /><span className="mono">{viewing.hex}</span> · {viewing.clothing}{viewing.category ? ` · ${viewing.category}` : ''}</p>
+            <button className="btn btn--block" onClick={() => { const v = viewing; setViewing(null); onGenerate(v); }}>Generate season fitting colours</button>
             <button className="btn btn--block" onClick={() => { const v = viewing; setViewing(null); onEditPhoto(v); }}>Move picker / adjust colour</button>
             <button className="btn btn--block" onClick={() => { onUpdate({ ...viewing, photo: undefined, pick: undefined }); setViewing(null); }}>Remove photo, keep colour</button>
           </div>
