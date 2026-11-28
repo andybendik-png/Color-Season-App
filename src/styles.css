@@ -484,3 +484,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 
 .verdict__headline strong { font-weight: 800; } .verdict__sub { font-weight: 500; font-size: 15px; opacity: .92; }
 .verdict__headline { font-size: 24px; } .gal__actual { font-size: 12px; }
+
+.collage__wrap { position: relative; width: fit-content; max-width: 100%; margin: 0 auto 6px; }
+.collage__wrap .collage__canvas { margin: 0; }
+.collage__sel { position: absolute; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 4px; }
+.collage__sel:hover { outline: 2px solid rgba(255,255,255,.9); outline-offset: -2px; box-shadow: inset 0 0 0 4px rgba(0,0,0,.35); }
+.collage__sel.is-on { outline: 4px solid var(--v-ok); outline-offset: -4px; box-shadow: inset 0 0 0 7px #fff; }

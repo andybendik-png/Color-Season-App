@@ -315,7 +315,16 @@ export default function App() {
             try { await putSample(s); setSamples((x) => [s, ...x]); say('Saved'); cloud(() => pushSample(s)); return s; } catch { say('Could not save — storage unavailable'); return null; }
           }} />
       )}
-      {collage && <ColourCollage sample={collage} people={analyses} defaultTarget={defaultTarget} onClose={() => setCollage(null)} onToast={say} />}
+      {collage && <ColourCollage sample={collage} people={analyses} defaultTarget={defaultTarget} onClose={() => setCollage(null)} onToast={say}
+        onSaveTiles={async (items) => {
+          const made: SavedSample[] = items.map((it) => {
+            const a = analyseHex(it.hex), d = a.colour, now = Date.now();
+            return { id: uid(), createdAt: now, updatedAt: now, name: it.name, source: 'picker', basis: 'raw', rawHex: it.hex, correctedHex: it.hex, hex: it.hex, rgb: d.rgb, lab: d.lab, oklch: d.oklch,
+              softSummerMatch: a.primary.result.match, softSummerIndex: a.primary.result.similarityIndex, clothing: a.primary.clothing, bestSeason: a.best.season.id, bestSeasonName: a.best.season.name,
+              profile: null, inPalette: /Strong|Good/.test(a.primary.result.match), ...(it.photo ? { photo: it.photo } : {}), ...(it.photo && it.pick ? { pick: it.pick } : {}), ...(it.category ? { category: it.category } : {}) } as SavedSample;
+          });
+          try { for (const m of made) { await putSample(m); cloud(() => pushSample(m)); } setSamples((x) => [...made.reverse(), ...x]); say(`Saved ${made.length} ${made.length === 1 ? 'colour' : 'colours'}`); } catch { say('Could not save — storage unavailable'); }
+        }} />}
       {accountOpen && <AccountPanel user={user} syncing={syncing} lastSync={lastSync} onSync={doSync} onClose={() => setAccountOpen(false)} />}
 
       <nav className="tabbar" aria-label="Sections">
