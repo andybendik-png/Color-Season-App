@@ -233,6 +233,12 @@ export default function App() {
   const openHex = (hex: string) => { setHexSeed(hex); setScanMode('hex'); goTab('scan'); };
   const openSample = (s: SavedSample) => openHex(s.hex);
 
+  const modeSeg = (
+    <div className="seg seg--mode" role="group" aria-label="Saved view">
+            <button className={`seg__btn ${savedMode === 'colours' ? 'is-on' : ''}`} onClick={() => setSavedMode('colours')}>Colours</button>
+            <button className={`seg__btn ${savedMode === 'compare' ? 'is-on' : ''}`} onClick={() => setSavedMode('compare')}>Compare{compareIds.length ? ` (${compareIds.length})` : ''}</button>
+          </div>
+  );
   return (
     <div className="app">
       <header className="appbar">
@@ -245,7 +251,7 @@ export default function App() {
       </header>
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
-      <main className="main">
+      <main className={`main ${tab === 'saved' ? 'main--wide' : ''}`}>
         {tab === 'scan' && (
           <div className="seg seg--top" role="group" aria-label="Scan mode">
             <button className={`seg__btn ${scanMode === 'camera' ? 'is-on' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
@@ -270,20 +276,15 @@ export default function App() {
         {tab === 'face' && <FaceStudio session={face} saved={analyses} signedIn={!!user} onDelete={dropAnalysis} onSaved={() => say('Analysis saved')}
           profile={faceProfile} onProfile={(p) => { setFaceProfile(p); setSetting('faceProfile', p); }} />}
         {tab === 'scan' && scanMode === 'hex' && <HexAnalyser key={hexSeed} initial={hexSeed} onCopy={copy} onSave={(hex) => openSaveSheet(hex, hex, 'raw', 'manual', undefined, null, null)} />}
-        {tab === 'saved' && (
-          <div className="seg seg--top" role="group" aria-label="Saved view">
-            <button className={`seg__btn ${savedMode === 'colours' ? 'is-on' : ''}`} onClick={() => setSavedMode('colours')}>Colours</button>
-            <button className={`seg__btn ${savedMode === 'compare' ? 'is-on' : ''}`} onClick={() => setSavedMode('compare')}>Compare{compareIds.length ? ` (${compareIds.length})` : ''}</button>
-          </div>
-        )}
         {tab === 'saved' && savedMode === 'colours' && (
           <ColourHistory samples={samples} compareIds={compareIds} onToggleCompare={toggleCompare} onUpdate={updateSample} onDelete={dropSample}
             onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport}
-            people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
+            lead={modeSeg} people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
             view={galleryView} onView={(v) => { setGalleryView(v); setSetting('galleryView', v); }} onGenerate={setCollage}
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
         )}
+        {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
         {tab === 'saved' && savedMode === 'compare' && <ColourComparison samples={samples} compareIds={compareIds} onToggle={toggleCompare} onClear={() => setCompareIds([])} />}
         {tab === 'scan' && scanMode === 'calibrate' && (
           <>
