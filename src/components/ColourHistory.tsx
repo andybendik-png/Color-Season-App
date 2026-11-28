@@ -18,7 +18,7 @@ const verdictOf = (s: SavedSample) => {
 /** Fit label + season shown on a compact item: green fit / orange close / red not, against its chosen season/person or Soft Summer. */
 const fitOf = (s: SavedSample) => {
   const v = verdictOf(s);
-  return { label: v.label, season: s.target ? (s.target.person ? `${s.target.person} · ${s.target.name}` : s.target.name) : 'Soft Summer', tone: v.tone };
+  return { label: v.label, actual: v.best, season: s.target ? (s.target.person ? `${s.target.person} · ${s.target.name}` : s.target.name) : 'Soft Summer', tone: v.tone };
 };
 const focus = (s: SavedSample) => (s.pick ? `${(s.pick.x * 100).toFixed(1)}% ${(s.pick.y * 100).toFixed(1)}%` : 'center');
 
@@ -164,8 +164,8 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
                 {view !== 'tiles' && (
                   <div className="gal__meta">
                     <p className="gal__name">{s.name}</p>
-                    <p className="small"><span className={`pill pill--${f.tone}`}>{f.label}</span></p>
-                    <p className="small muted gal__season">{f.season}</p>
+                    <p className="small"><span className={`pill pill--${f.tone}`}>{f.label}</span> <strong className="gal__actual">{f.actual}</strong></p>
+                    <p className="small muted gal__season">vs {f.season}</p>
                   </div>
                 )}
                 <button className="iconbtn gal__more" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); openMenu(s, r.left - 150, r.bottom + 4); }} aria-label={`Actions for ${s.name}`} aria-haspopup="menu">⋯</button>

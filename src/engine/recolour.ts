@@ -79,7 +79,7 @@ function boxBlur(m: Float32Array, w: number, h: number, r: number) {
  * Without a seed it falls back to a plain colour-distance mask over the whole image.
  * Shading and texture are kept by preserving each pixel's lightness/chroma offset from the from-colour.
  */
-export function prepareRecolour(src: ImageData, fromHex: string, tolerance = 0.5, seed?: { x: number; y: number }): RecolourPrep {
+export function prepareRecolour(src: ImageData, fromHex: string, tolerance = 0.5, seed?: { x: number; y: number }, labels?: Uint8Array): RecolourPrep {
   const W = src.width, H = src.height, N = W * H, d = src.data;
   const L = new Float32Array(N), A = new Float32Array(N), B = new Float32Array(N);
   for (let k = 0; k < N; k++) { const o = toOk(lut[d[k * 4]], lut[d[k * 4 + 1]], lut[d[k * 4 + 2]]); L[k] = o[0]; A[k] = o[1]; B[k] = o[2]; }
@@ -95,15 +95,17 @@ export function prepareRecolour(src: ImageData, fromHex: string, tolerance = 0.5
   for (let k = 0; k < N; k++) dd[k] = Math.hypot(0.8 * (L[k] - pL), A[k] - pA, B[k] - pB);
 
   const inM = new Uint8Array(N);
+  const lab = labels && labels.length === N && seed ? labels : null, seedLab = lab ? lab[sy * W + sx] : 0;
+  const okAt = (k: number) => dd[k] < t2 && (!lab || lab[k] === seedLab);
   if (seed) {
     const q = new Int32Array(N); let h = 0, t = 0;
     const s0 = sy * W + sx; inM[s0] = 1; q[t++] = s0;
     while (h < t) {
       const k = q[h++], x = k % W, y = (k - x) / W;
-      if (x > 0 && !inM[k - 1] && dd[k - 1] < t2) { inM[k - 1] = 1; q[t++] = k - 1; }
-      if (x < W - 1 && !inM[k + 1] && dd[k + 1] < t2) { inM[k + 1] = 1; q[t++] = k + 1; }
-      if (y > 0 && !inM[k - W] && dd[k - W] < t2) { inM[k - W] = 1; q[t++] = k - W; }
-      if (y < H - 1 && !inM[k + W] && dd[k + W] < t2) { inM[k + W] = 1; q[t++] = k + W; }
+      if (x > 0 && !inM[k - 1] && okAt(k - 1)) { inM[k - 1] = 1; q[t++] = k - 1; }
+      if (x < W - 1 && !inM[k + 1] && okAt(k + 1)) { inM[k + 1] = 1; q[t++] = k + 1; }
+      if (y > 0 && !inM[k - W] && okAt(k - W)) { inM[k - W] = 1; q[t++] = k - W; }
+      if (y < H - 1 && !inM[k + W] && okAt(k + W)) { inM[k + W] = 1; q[t++] = k + W; }
     }
   } else for (let k = 0; k < N; k++) if (dd[k] < t2) inM[k] = 1;
 
@@ -145,6 +147,6 @@ export function prepareRecolour(src: ImageData, fromHex: string, tolerance = 0.5
 }
 
 /** One-shot recolour without a seed (plain colour-distance mask over the whole image). */
-export function recolourImage(src: ImageData, fromHex: string, toHex: string, tolerance = 0.5, seed?: { x: number; y: number }): ImageData {
-  return prepareRecolour(src, fromHex, tolerance, seed).apply(toHex);
+export function recolourImage(src: ImageData, fromHex: string, toHex: string, tolerance = 0.5, seed?: { x: number; y: number }, labels?: Uint8Array): ImageData {
+  return prepareRecolour(src, fromHex, tolerance, seed, labels).apply(toHex);
 }

@@ -137,9 +137,9 @@ export default function App() {
     if (!measured) return null;
     const v = simpleVerdict(measured.analysis);
     const n = measured.analysis.primary.result.season.name;
-    if (v.level === 'fit') return { text: `FIT · ${n}`, tone: 'ok' as const };
-    if (v.level === 'close') return { text: `CLOSE · best: ${v.best}`, tone: 'warn' as const };
-    return { text: `NOT A FIT · ${v.best}`, tone: 'bad' as const };
+    if (v.level === 'fit') return { text: `FIT · it’s ${n}`, tone: 'ok' as const };
+    if (v.level === 'close') return { text: `CLOSE · it’s ${v.best}`, tone: 'warn' as const };
+    return { text: `NOT A FIT · it’s ${v.best}`, tone: 'bad' as const };
   }, [measured]);
 
   const copy = useCallback(async (hex: string) => {
