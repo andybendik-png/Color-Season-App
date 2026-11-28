@@ -498,3 +498,8 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .shop__links { margin-top: 2px; }
 .shop__prompt { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--surface, #fff); color: inherit; margin-bottom: 8px; resize: vertical; }
 .chip.is-on { background: var(--accent, #5b7a96); color: #fff; }
+
+/* ---------- Shop tab ---------- */
+.shop__filters { margin: 4px 0 8px; align-items: center; }
+.shopgrid .gal__pic { aspect-ratio: 3 / 4; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--accent, #5b7a96); text-decoration: underline; cursor: pointer; font: inherit; }

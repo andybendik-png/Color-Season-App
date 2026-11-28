@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Colour Scanner – shop import",
+  "version": "0.1.0",
+  "description": "Collects the product pictures on the shop page you are viewing and saves them as a file for the Colour Scanner app.",
+  "permissions": ["activeTab", "scripting", "downloads"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Colour Scanner", "default_popup": "popup.html" }
+}
