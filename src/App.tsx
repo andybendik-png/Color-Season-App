@@ -251,7 +251,7 @@ export default function App() {
       </header>
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
-      <main className={`main ${tab === 'saved' ? 'main--wide' : ''}`}>
+      <main className={`main ${tab === 'saved' && savedMode === 'colours' ? 'main--wide' : ''}`}>
         {tab === 'scan' && (
           <div className="seg seg--top" role="group" aria-label="Scan mode">
             <button className={`seg__btn ${scanMode === 'camera' ? 'is-on' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>

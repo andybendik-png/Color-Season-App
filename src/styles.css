@@ -456,3 +456,18 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
   .savedbar__search { flex-basis: 100px; }
   .seg--mode .seg__btn { padding: 0 8px; }
 }
+/* denser cards & list */
+.gal--cards { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 5px; }
+.gal--cards .gal__item { padding: 4px; gap: 3px; }
+.gal--cards .gal__pic { aspect-ratio: 4 / 3; border-width: 2px; }
+.gal--cards .gal__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
+.gal--cards .gal__name { flex: 1 1 100%; font-size: 12px; }
+.gal--cards .gal__meta p.small { font-size: 11px; }
+.gal--cards .gal__season { flex: 1 1 100%; }
+.gal--cards .gal__more { top: 6px; right: 6px; min-height: 24px; height: 24px; width: 24px; padding: 0; }
+.gal--list { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 5px; }
+.gal--list .gal__item { padding: 4px 6px; gap: 8px; }
+.gal--list .gal__pic { width: 48px; height: 48px; border-width: 2px; }
+.gal--list .gal__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.gal--list .gal__name { flex: 1 1 100%; font-size: 13px; }
+.gal--list .gal__more { min-height: 30px; height: 30px; width: 30px; padding: 0; }

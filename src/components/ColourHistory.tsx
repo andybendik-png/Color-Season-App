@@ -72,7 +72,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
           {VIEWS.map(([k, l, ic]) => <button key={k} className={`seg__btn ${view === k ? 'is-on' : ''}`} onClick={() => onView(k)} aria-pressed={view === k} title={l} aria-label={l}>{ic}</button>)}
         </div>
         <div className="savedbar__filters">
-          <button className={`btn btn--sm ${filter !== 'all' || cat !== 'all' ? 'btn--on' : ''}`} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>Filters{filter !== 'all' || cat !== 'all' ? ' •' : ''} ▾</button>
+          <button className={`btn btn--sm ${filter !== 'all' || cat !== 'all' ? 'btn--on' : ''}`} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>Filters & season{filter !== 'all' || cat !== 'all' ? ' •' : ''} ▾</button>
           {filtersOpen && <div className="ctx__veil ctx__veil--clear" onClick={() => setFiltersOpen(false)} />}
           {filtersOpen && (
             <div className="fpop" role="dialog" aria-label="Filters">
@@ -97,7 +97,7 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
       {!samples.length && (
         <div className="empty">
           <p className="empty__title">No saved colours yet</p>
-          <p className="small muted">Scan something, analyse a HEX code, or use “Add photo” below to pick a colour from a picture.</p>
+          <p className="small muted">Scan something, analyse a HEX code, or use “+ Add photo” above to pick a colour from a picture.</p>
         </div>
       )}
       {samples.length > 0 && !list.length && <p className="small muted center">No samples match this filter.</p>}
