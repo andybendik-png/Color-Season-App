@@ -7,7 +7,7 @@ import { SeasonTargetSelect, type TargetChoice } from './SeasonTargetSelect';
 import type { SavedAnalysis } from '../storage/analyses';
 
 export type GalleryView = 'tiles' | 'cards' | 'list' | 'full';
-const VIEWS: [GalleryView, string][] = [['tiles', 'Photos'], ['cards', 'Cards'], ['list', 'List'], ['full', 'Full detail']];
+const VIEWS: [GalleryView, string, string][] = [['tiles', 'Photos', '▦'], ['cards', 'Cards', '▥'], ['list', 'List', '☰'], ['full', 'Full detail', '≣']];
 const toneOf = (m: string) => (/Strong|Good/.test(m) ? 'ok' : /Possible/.test(m) ? 'warn' : 'bad');
 /** Fit label + season shown on a compact item: against its chosen season/person if it has one, else Soft Summer. */
 const fitOf = (s: SavedSample) => s.target
@@ -34,9 +34,11 @@ interface Props {
   onDefaultTarget: (t: TargetChoice | null) => void;
   view: GalleryView;
   onView: (v: GalleryView) => void;
+  lead?: React.ReactNode;
 }
 
-export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto, onGenerate, people, defaultTarget, onDefaultTarget, view, onView }: Props) {
+export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, onDelete, onCopy, onOpen, onExport, onImport, onEditPhoto, onUploadPhoto, onGenerate, people, defaultTarget, onDefaultTarget, view, onView, lead }: Props) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [menu, setMenu] = useState<{ s: SavedSample; x: number; y: number } | null>(null);
   const openMenu = (s: SavedSample, x: number, y: number) => setMenu({ s, x: Math.min(x, window.innerWidth - 230), y: Math.min(y, window.innerHeight - 270) });
   useEffect(() => { if (!menu) return; const c = () => setMenu(null); window.addEventListener('scroll', c, true); window.addEventListener('resize', c); return () => { window.removeEventListener('scroll', c, true); window.removeEventListener('resize', c); }; }, [menu]);
@@ -62,27 +64,35 @@ export function ColourHistory({ samples, compareIds, onToggleCompare, onUpdate, 
 
   return (
     <section>
-      <div className="addbar">
-        <label className="btn btn--primary btn--block">+ Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
-      </div>
-      <div className="toolbar">
-        <SeasonTargetSelect people={people} value={defaultTarget} onChange={onDefaultTarget} label="Default season to judge against (used for new photos)" />
-        <div className="seg" role="group" aria-label="Gallery view">
-          {VIEWS.map(([k, l]) => <button key={k} className={`seg__btn ${view === k ? 'is-on' : ''}`} onClick={() => onView(k)} aria-pressed={view === k}>{l}</button>)}
+      <div className="savedbar">
+        {lead}
+        <label className="btn btn--primary btn--sm savedbar__add">+ Add photo<input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) onUploadPhoto(f); e.target.value = ''; }} /></label>
+        <input className="search savedbar__search" type="search" placeholder="Search name, HEX, season…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search" />
+        <div className="seg seg--icons" role="group" aria-label="Gallery view">
+          {VIEWS.map(([k, l, ic]) => <button key={k} className={`seg__btn ${view === k ? 'is-on' : ''}`} onClick={() => onView(k)} aria-pressed={view === k} title={l} aria-label={l}>{ic}</button>)}
         </div>
-        <input className="search" type="search" placeholder="Search name, HEX, season…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <div className="chips" role="group" aria-label="Filter">
-          {([['all', 'All'], ['palette', 'My palette'], ['fits', 'Fits Soft Summer'], ['borderline', 'Borderline'], ['not', 'Not recommended']] as [Filter, string][]).map(([k, l]) => (
-            <button key={k} className={`chipbtn ${filter === k ? 'is-on' : ''}`} onClick={() => setFilter(k)}>{l}</button>
-          ))}
+        <div className="savedbar__filters">
+          <button className={`btn btn--sm ${filter !== 'all' || cat !== 'all' ? 'btn--on' : ''}`} onClick={() => setFiltersOpen((o) => !o)} aria-expanded={filtersOpen}>Filters{filter !== 'all' || cat !== 'all' ? ' •' : ''} ▾</button>
+          {filtersOpen && <div className="ctx__veil ctx__veil--clear" onClick={() => setFiltersOpen(false)} />}
+          {filtersOpen && (
+            <div className="fpop" role="dialog" aria-label="Filters">
+              <SeasonTargetSelect people={people} value={defaultTarget} onChange={onDefaultTarget} label="Default season to judge against (used for new photos)" />
+              <div className="chips" role="group" aria-label="Filter">
+                {([['all', 'All'], ['palette', 'My palette'], ['fits', 'Fits Soft Summer'], ['borderline', 'Borderline'], ['not', 'Not recommended']] as [Filter, string][]).map(([k, l]) => (
+                  <button key={k} className={`chipbtn ${filter === k ? 'is-on' : ''}`} onClick={() => setFilter(k)}>{l}</button>
+                ))}
+              </div>
+              {usedCats.length > 0 && (
+                <select value={cat} onChange={(e) => setCat(e.target.value as ItemCategory | 'all' | 'none')} aria-label="Filter by item type">
+                  <option value="all">All item types</option>
+                  {usedCats.map((c) => <option key={c} value={c}>{c}</option>)}
+                  <option value="none">No type set</option>
+                </select>
+              )}
+            </div>
+          )}
         </div>
-        {usedCats.length > 0 && (
-          <select value={cat} onChange={(e) => setCat(e.target.value as ItemCategory | 'all' | 'none')} aria-label="Filter by item type">
-            <option value="all">All item types</option>
-            {usedCats.map((c) => <option key={c} value={c}>{c}</option>)}
-            <option value="none">No type set</option>
-          </select>
-        )}
+        <span className="savedbar__count small muted">{list.length}{list.length !== samples.length ? `/${samples.length}` : ''}</span>
       </div>
       {!samples.length && (
         <div className="empty">
