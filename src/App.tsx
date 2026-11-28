@@ -278,7 +278,7 @@ export default function App() {
         {tab === 'saved' && savedMode === 'colours' && (
           <ColourHistory samples={samples} compareIds={compareIds} onToggleCompare={toggleCompare} onUpdate={updateSample} onDelete={dropSample}
             onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport}
-            lead={modeSeg} people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
+            lead={modeSeg} onToast={say} people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
             view={galleryView} onView={(v) => { setGalleryView(v); setSetting('galleryView', v); }} onGenerate={setCollage}
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
             onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
