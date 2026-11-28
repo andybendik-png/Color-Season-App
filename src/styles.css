@@ -510,3 +510,5 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .gal__item.is-sel{outline:3px solid var(--accent,#2e6fd8);outline-offset:2px;border-radius:12px}
 .selbar{position:sticky;bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 8px);z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding:10px 12px;background:var(--card,#fff);border:1px solid var(--line);border-radius:14px;box-shadow:0 4px 18px rgba(0,0,0,.18)}
 .selbar__end{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.measurebox{flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding-top:10px;border-top:1px solid var(--line)}
+.measurebox__note{flex-basis:100%;margin:0}

@@ -30,6 +30,21 @@ describe('garmentReading', () => {
   });
 });
 
+describe('garmentReading options', () => {
+  const w = 60, h = 80, d = img(w, h, [255, 255, 255], [90, 120, 150]);
+  for (let y = 25; y < 60; y++) for (let x = 24; x < 36; x++) { const i = (y * w + x) * 4; d[i] = 170; d[i + 1] = 30; d[i + 2] = 40; }
+  it('defaults to the largest colour', () => { expect(garmentReading(d, w, h, null).hex).toBe('#5A7896'); });
+  it('can take the second or the darkest colour', () => {
+    expect(garmentReading(d, w, h, null, { cluster: 'second' }).hex).toBe('#AA1E28');
+    expect(garmentReading(d, w, h, null, { cluster: 'darkest' }).hex).toBe('#AA1E28');
+    expect(garmentReading(d, w, h, null, { cluster: 'lightest' }).hex).toBe('#5A7896');
+  });
+  it('centre area ignores the clothes mask', () => {
+    const labels = new Uint8Array(w * h); for (let k = 0; k < w * 10; k++) labels[k] = 4; // mask only covers a top strip of white
+    expect(garmentReading(d, w, h, labels, { area: 'centre' }).hex).toBe('#5A7896');
+  });
+});
+
 describe('parseShopFile', () => {
   const ok = { format: 'colour-scanner-shop', store: 'hm.com', products: [
     { title: 'Shirt', price: '199 kr', link: 'https://hm.com/p/1', img: 'data:image/jpeg;base64,AAAA' },

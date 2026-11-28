@@ -1,3 +1,4 @@
+import type { GarmentOptions } from '../engine/garmentColour';
 import { dbDelete, dbGetAll, dbPut } from './database';
 
 /** A product imported from a shop page by the browser extension, with its measured garment colour. */
@@ -6,6 +7,7 @@ export interface ShopProduct {
   hex: string; pick?: { x: number; y: number }; level: 'fit' | 'close' | 'no'; best: string; index: number; addedAt: number;
   /** Which import added it (one stamp per import). */ batch?: string;
   /** Id of the colour in Colours it was saved as, if any. */ savedId?: string;
+  /** Measuring options last used for this item, reused by “Re-measure all”. */ opts?: GarmentOptions;
 }
 export interface ShopImportItem { title: string; price?: string; link: string; img: string }
 export interface ShopImportFile { store: string; products: ShopImportItem[] }

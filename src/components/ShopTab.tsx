@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
-import { garmentRead, type GarmentPart } from '../engine/garmentColour';
+import { garmentRead, type GarmentOptions, type GarmentPart } from '../engine/garmentColour';
 import { getSetting, setSetting } from '../storage/database';
 import { ScreenshotSplit } from './ScreenshotSplit';
 import { deleteShop, listShop, parseShopFile, putShop, shopId, type ShopProduct } from '../storage/shopStore';
@@ -39,8 +39,10 @@ export function ShopTab({ rev = 0, lead, savedIds, onToast, onSaveColour, onAdju
   useEffect(() => { listShop().then(setItems).catch(() => {}); }, [rev]);
   useEffect(() => { getSetting<GarmentPart | null>('shopPart', null).then((v) => v && setPart(v)).catch(() => {}); }, []);
 
-  const measure = async (img: string) => {
-    const r = await garmentRead(img, part);
+  const [mOpen, setMOpen] = useState(false);
+  const [mo, setMo] = useState<Required<GarmentOptions>>({ part: 'any', cluster: 'largest', area: 'auto', trim: 0.1 });
+  const measure = async (img: string, o: GarmentOptions = { part }) => {
+    const r = await garmentRead(img, o);
     const a = analyseHex(r.hex), v = simpleVerdict(a);
     return { hex: r.hex, pick: { x: r.x, y: r.y }, level: v.level, best: v.best, index: a.primary.result.similarityIndex };
   };
@@ -80,15 +82,18 @@ export function ShopTab({ rev = 0, lead, savedIds, onToast, onSaveColour, onAdju
     }
     const all = await listShop(); setItems(all); setBusy(null); review(all, stamp); onToast(`Added ${n} items from the screenshot`);
   };
-  const remeasure = async () => {
-    cancel.current = false; setBusy({ done: 0, total: items.length });
-    for (let k = 0; k < items.length && !cancel.current; k++) {
-      try { await putShop({ ...items[k], ...(await measure(items[k].img)) }); } catch { /* keep old */ }
-      setBusy({ done: k + 1, total: items.length });
+  /** Re-measure some items. With `o`, those options are used and remembered on each item; without, each keeps its own (or the Garment setting). */
+  const remeasure = async (todo: ShopProduct[] = items, o?: GarmentOptions) => {
+    cancel.current = false; setBusy({ done: 0, total: todo.length });
+    for (let k = 0; k < todo.length && !cancel.current; k++) {
+      const use = o ?? todo[k].opts ?? { part };
+      try { await putShop({ ...todo[k], ...(await measure(todo[k].img, use)), ...(o ? { opts: o } : {}) }); } catch { /* keep old */ }
+      setBusy({ done: k + 1, total: todo.length });
       await new Promise((r) => setTimeout(r, 0));
     }
-    setItems(await listShop()); setBusy(null); onToast('Colours re-measured');
+    setItems(await listShop()); setBusy(null); onToast(`Re-measured ${todo.length} ${todo.length === 1 ? 'item' : 'items'}`);
   };
+  const openMeasure = () => { const f = chosen[0]?.opts; setMo({ part: f?.part ?? part, cluster: f?.cluster ?? 'largest', area: f?.area ?? 'auto', trim: f?.trim ?? 0.1 }); setMOpen(true); };
 
   const stores = useMemo(() => [...new Set(items.map((i) => i.store))].sort(), [items]);
   const counts = useMemo(() => ({ fit: items.filter((i) => i.level === 'fit').length, close: items.filter((i) => i.level === 'close').length, no: items.filter((i) => i.level === 'no').length }), [items]);
@@ -145,7 +150,7 @@ export function ShopTab({ rev = 0, lead, savedIds, onToast, onSaveColour, onAdju
         {items.length > 0 && <button className={`btn btn--sm ${selecting ? 'btn--primary' : ''}`} onClick={() => (selecting ? endSelect() : setSelecting(true))}>{selecting ? 'Done selecting' : 'Select…'}</button>}
         <label className="small muted">Garment <select aria-label="Which part of the outfit to measure" value={part} onChange={(e) => { const v = e.target.value as GarmentPart; setPart(v); setSetting('shopPart', v); }}>
           <option value="any">Whole outfit (largest colour)</option><option value="top">Top / shirt</option><option value="bottom">Trousers / skirt</option></select></label>
-        {items.length > 0 && !busy && <button className="btn btn--sm" onClick={remeasure}>Re-measure all</button>}
+        {items.length > 0 && !busy && <button className="btn btn--sm" onClick={() => remeasure()}>Re-measure all</button>}
         {items.length > 0 && !selecting && <button className="btn btn--sm" onClick={clearStore}>Remove {store === 'all' ? 'all' : 'store'}</button>}
       </div>
       {busy && (
@@ -190,10 +195,28 @@ export function ShopTab({ rev = 0, lead, savedIds, onToast, onSaveColour, onAdju
           <button className="chip" onClick={() => pick(() => true)}>All</button>
           <button className="chip" onClick={() => setSel(new Set())}>None</button>
           <span className="selbar__end">
+            <button className="btn btn--sm" disabled={!chosen.length || !!busy} onClick={openMeasure} aria-expanded={mOpen}>Re-measure…</button>
             <button className="btn btn--sm" disabled={!chosen.length} onClick={removeChosen}>Remove</button>
             <button className="btn btn--primary btn--sm" disabled={!chosen.some((c) => !isSaved(c))} onClick={saveChosen}>Save {chosen.filter((c) => !isSaved(c)).length} to Colours</button>
             <button className="btn btn--sm" onClick={endSelect}>Done</button>
           </span>
+          {mOpen && (
+            <div className="measurebox" role="group" aria-label="Re-measure options">
+              <label className="small">Garment <select value={mo.part} onChange={(e) => setMo({ ...mo, part: e.target.value as GarmentPart })}>
+                <option value="any">Whole outfit</option><option value="top">Top / shirt</option><option value="bottom">Trousers / skirt</option></select></label>
+              <label className="small">Colour to take <select value={mo.cluster} onChange={(e) => setMo({ ...mo, cluster: e.target.value as typeof mo.cluster })}>
+                <option value="largest">Main colour (largest area)</option><option value="second">Second colour</option><option value="darkest">Darkest colour</option><option value="lightest">Lightest colour</option></select></label>
+              <label className="small">Look at <select value={mo.area} onChange={(e) => setMo({ ...mo, area: e.target.value as typeof mo.area })}>
+                <option value="auto">Clothes (auto-detect)</option><option value="centre">Middle of picture (flat-lay / no model)</option></select></label>
+              <label className="small">Ignore shadows &amp; shine <select value={mo.trim} onChange={(e) => setMo({ ...mo, trim: +e.target.value })}>
+                <option value={0.03}>A little</option><option value={0.1}>Normal</option><option value={0.25}>A lot</option></select></label>
+              <span className="selbar__end">
+                <button className="btn btn--sm" onClick={() => setMOpen(false)}>Cancel</button>
+                <button className="btn btn--primary btn--sm" disabled={!chosen.length} onClick={() => { setMOpen(false); remeasure(chosen, { ...mo }); }}>Re-measure {chosen.length}</button>
+              </span>
+              <p className="small muted measurebox__note">Replaces the shop colour and picker spot (also any you placed with Adjust…). Colours already saved to Colours are not changed.</p>
+            </div>
+          )}
         </div>
       )}
       {splitOpen && <ScreenshotSplit onAdd={addScreenshot} onClose={() => setSplitOpen(false)} onToast={onToast} />}
