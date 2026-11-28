@@ -245,8 +245,8 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
             <p className="pe__live small">
               <span className="sw" style={{ background: result.f.hex }} /> <span className="mono">{result.f.hex}</span>{' '}
               {result.targetRes
-                ? <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <span className="muted">for {result.targetRes.person ? `${result.targetRes.person} · ` : ''}{result.targetRes.name} · index {result.targetRes.index}</span></>
-                : <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <span className="muted">for Soft Summer · best: {result.f.bestSeasonName}</span></>}
+                ? <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <strong>it’s {result.verdict.best}</strong> <span className="muted">· vs {result.targetRes.person ? `${result.targetRes.person} · ` : ''}{result.targetRes.name} · index {result.targetRes.index}</span></>
+                : <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <strong>it’s {result.verdict.best}</strong> <span className="muted">· vs Soft Summer</span></>}
             </p>
           )}
         </section>
@@ -262,7 +262,7 @@ export function PhotoEditor({ people, sample, photo, profiles, activeId, default
             </div>
             {result?.targetRes && (
               <>
-                <p className="small"><strong>{result.targetRes.person ? `${result.targetRes.person} (${result.targetRes.name})` : result.targetRes.name}</strong>: <span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> · index {result.targetRes.index} · {result.targetRes.clothing}</p>
+                <p className="small"><strong>{result.targetRes.person ? `${result.targetRes.person} (${result.targetRes.name})` : result.targetRes.name}</strong>: <span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <strong>it’s {result.verdict.best}</strong> · index {result.targetRes.index} · {result.targetRes.clothing}</p>
                 <p className="small muted">{result.targetRes.analysis.primary.reasons.join(' ')}</p>
               </>
             )}

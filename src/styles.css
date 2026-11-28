@@ -481,3 +481,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .pill--ok { background: var(--v-ok); color: #fff; } .pill--warn { background: var(--v-warn); color: #fff; } .pill--bad { background: var(--v-bad); color: #fff; }
 .chip--ok { background: var(--v-ok); } .chip--warn { background: var(--v-warn); } .chip--bad { background: var(--v-bad); }
 .gal__pic--ok { border-color: var(--v-ok); } .gal__pic--warn { border-color: var(--v-warn); } .gal__pic--bad { border-color: var(--v-bad); }
+
+.verdict__headline strong { font-weight: 800; } .verdict__sub { font-weight: 500; font-size: 15px; opacity: .92; }
+.verdict__headline { font-size: 24px; } .gal__actual { font-size: 12px; }

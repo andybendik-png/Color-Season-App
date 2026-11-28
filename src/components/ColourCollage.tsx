@@ -3,6 +3,7 @@ import { SEASON_BY_ID, PRIMARY_SEASON } from '../data/seasons';
 import { type SavedAnalysis } from '../storage/analyses';
 import type { SavedSample } from '../storage/colourHistory';
 import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
+import { segmentLabels } from '../engine/segmentation';
 import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
 
 interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void }
@@ -45,6 +46,19 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
   ], [original, picks, sample.hex]);
   const columns = cols || autoColumns(tiles.length, aspect);
 
+  // on-device person/clothes segmentation of the whole photo (once per photo); falls back to colour-only masking
+  const [seg, setSeg] = useState<{ w: number; h: number; data: Uint8Array } | null>(null);
+  useEffect(() => {
+    setSeg(null);
+    if (mode !== 'recolour' || !img) return;
+    let dead = false;
+    const k = Math.min(1, 768 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cv.getContext('2d')!.drawImage(img, 0, 0, w, h);
+    segmentLabels(cv).then((d) => { if (!dead && d) setSeg({ w, h, data: d }); });
+    return () => { dead = true; };
+  }, [img, mode]);
+
   useEffect(() => {
     const c = canvasRef.current; if (!c) return;
     if (mode === 'recolour' && !img) return;
@@ -67,7 +81,12 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
       const tctx = t.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)!;
       tctx.drawImage(img, sx, sy, cw, ch, 0, 0, tw, th);
       base = tctx.getImageData(0, 0, tw, th);
-      prep = prepareRecolour(base, sample.hex, tol, { x: ((pk.x * img.naturalWidth - sx) / cw) * tw, y: ((pk.y * img.naturalHeight - sy) / ch) * th });
+      let tl: Uint8Array | undefined;
+      if (seg) {
+        tl = new Uint8Array(tw * th);
+        for (let yy = 0; yy < th; yy++) { const py = Math.min(seg.h - 1, Math.floor(((sy + (yy / th) * ch) / img.naturalHeight) * seg.h)); for (let xx = 0; xx < tw; xx++) tl[yy * tw + xx] = seg.data[py * seg.w + Math.min(seg.w - 1, Math.floor(((sx + (xx / tw) * cw) / img.naturalWidth) * seg.w))]; }
+      }
+      prep = prepareRecolour(base, sample.hex, tol, { x: ((pk.x * img.naturalWidth - sx) / cw) * tw, y: ((pk.y * img.naturalHeight - sy) / ch) * th }, tl);
     }
     const cache = new Map<string, ImageData>();
     tiles.forEach((t, i) => {
@@ -83,7 +102,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast 
         ctx.fillText(t.hex.toUpperCase(), x, y + th + 4 + Math.max(13, Math.round(tw / 18)), tw);
       }
     });
-  }, [tiles, columns, tile, gap, labels, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick]);
+  }, [tiles, columns, tile, gap, labels, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg]);
 
   const download = () => canvasRef.current?.toBlob((b) => {
     if (!b) return onToast('Could not create the image');

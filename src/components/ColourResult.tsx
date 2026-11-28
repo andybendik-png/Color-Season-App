@@ -53,9 +53,9 @@ export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, p
       {clipped && <p className="small warn">The correction pushed this colour outside sRGB; it was gamut-mapped.</p>}
 
       <div className={`verdict verdict--${v.level}`}>
-        <p className="verdict__eyebrow">{p.result.season.name}</p>
-        <p className="verdict__headline">{v.level === 'fit' ? `FIT — it's ${p.result.season.name}` : v.level === 'close' ? `CLOSE — ${p.result.season.name} is #2` : `NOT A FIT — closer: ${v.best}`}</p>
-        <p className="verdict__meta">{v.level === 'close' ? `Best match is ${v.best} · ` : ''}similarity index {p.result.similarityIndex}<span> (algorithmic, not a probability)</span></p>
+        <p className="verdict__eyebrow">{v.label} for {p.result.season.name}</p>
+        <p className="verdict__headline">It’s <strong>{v.best}</strong>{v.level === 'close' ? <span className="verdict__sub"> · {p.result.season.name} is #2</span> : null}</p>
+        <p className="verdict__meta">similarity index {p.result.similarityIndex}<span> (algorithmic, not a probability)</span></p>
       </div>
 
       <div className="dims">
