@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
 import { garmentRead, type GarmentPart } from '../engine/garmentColour';
 import { getSetting, setSetting } from '../storage/database';
+import { ScreenshotSplit } from './ScreenshotSplit';
 import { deleteShop, listShop, parseShopFile, putShop, shopId, type ShopProduct } from '../storage/shopStore';
 
 type Level = 'all' | 'fit' | 'close' | 'no';
@@ -16,6 +17,7 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(null);
   const cancel = useRef(false);
+  const [splitOpen, setSplitOpen] = useState(false);
   const [part, setPart] = useState<GarmentPart>('any');
 
   useEffect(() => { listShop().then(setItems).catch(() => {}); }, [rev]);
@@ -52,6 +54,15 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
     } catch (e) { onToast(e instanceof Error ? e.message : 'Import failed'); }
     setBusy(null);
   };
+  const addScreenshot = async (st: string, imgs: string[]) => {
+    setSplitOpen(false); cancel.current = false; setBusy({ done: 0, total: imgs.length });
+    const stamp = Date.now().toString(36); let n = 0;
+    for (let k = 0; k < imgs.length && !cancel.current; k++) {
+      try { await putShop({ id: shopId(st, `shot:${stamp}:${k}`), store: st, title: `${st} #${k + 1}`, link: '', img: imgs[k], ...(await measure(imgs[k])), addedAt: Date.now() }); n++; } catch { /* skip */ }
+      setBusy({ done: k + 1, total: imgs.length }); await new Promise((r) => setTimeout(r, 0));
+    }
+    setItems(await listShop()); setBusy(null); onToast(`Added ${n} items from the screenshot`);
+  };
   const remeasure = async () => {
     cancel.current = false; setBusy({ done: 0, total: items.length });
     for (let k = 0; k < items.length && !cancel.current; k++) {
@@ -81,7 +92,7 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
     <section>
       <div className="savedbar">
         {lead}
-        <a className="btn btn--sm" href="./colour-scanner-extension.zip" download>Get extension</a><label className="btn btn--primary btn--sm savedbar__add">Import shop file<input type="file" accept="application/json,.json" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} /></label>
+        <button className="btn btn--sm" onClick={() => setSplitOpen(true)}>Split screenshot</button><a className="btn btn--sm" href="./colour-scanner-extension.zip" download>Get extension</a><label className="btn btn--primary btn--sm savedbar__add">Import shop file<input type="file" accept="application/json,.json" multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} /></label>
         <input className="search savedbar__search" type="search" placeholder="Search title, store, season…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search products" />
         <select aria-label="Store" value={store} onChange={(e) => setStore(e.target.value)}><option value="all">All stores</option>{stores.map((s) => <option key={s}>{s}</option>)}</select>
         <span className="savedbar__count small muted">{list.length}{list.length !== items.length ? `/${items.length}` : ''}</span>
@@ -109,9 +120,13 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
       <ul className="gal gal--cards shopgrid">
         {list.map((p) => (
           <li key={p.id} className="gal__item">
-            <a className={`gal__pic gal__pic--${TONE[p.level]}`} href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.title} in ${p.store}`}>
-              <img src={p.img} alt="" loading="lazy" /><span className="gal__dot" style={{ background: p.hex }} />
-            </a>
+            {p.link ? (
+              <a className={`gal__pic gal__pic--${TONE[p.level]}`} href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.title} in ${p.store}`}>
+                <img src={p.img} alt="" loading="lazy" /><span className="gal__dot" style={{ background: p.hex }} />
+              </a>
+            ) : (
+              <div className={`gal__pic gal__pic--${TONE[p.level]}`}><img src={p.img} alt={p.title} loading="lazy" /><span className="gal__dot" style={{ background: p.hex }} /></div>
+            )}
             <div className="gal__meta">
               <p className="gal__name" title={p.title}>{p.title}</p>
               <p className="small"><span className={`pill pill--${TONE[p.level]}`}>{LABEL[p.level]}</span> <strong className="gal__actual">{p.best}</strong></p>
@@ -121,6 +136,7 @@ export function ShopTab({ rev = 0, lead, onToast, onSaveColour, onAdjust }: { re
           </li>
         ))}
       </ul>
+      {splitOpen && <ScreenshotSplit onAdd={addScreenshot} onClose={() => setSplitOpen(false)} onToast={onToast} />}
     </section>
   );
 }
