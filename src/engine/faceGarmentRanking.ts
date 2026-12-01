@@ -67,12 +67,19 @@ export function scoreGarment(spec: SeasonSpec, g: Oklch, subject: SubjectFeature
   const [lo, hi] = spec.targetContrastRange, mid = (lo + hi) / 2;
   let contrast: number, note = '';
   if (subject) {
-    const dUser = subject.deltaLUser, dOpt = dUser == null ? mid : 0.6 * clamp(dUser, lo, hi) + 0.4 * mid;
+    // the person's own contrast only fine-tunes inside the season's band, never overrides it
+    const dUser = subject.deltaLUser, dOpt = dUser == null ? mid : clamp(dUser * 0.65, lo, hi);
     const dG = Math.abs(g.L - subject.skin.L);
-    contrast = 100 * gauss(dG - dOpt, 0.13);
+    // full marks anywhere inside the season's contrast band (so its staples are never buried); the person's own contrast picks the best spot within it
+    const outside = dG < lo ? lo - dG : dG > hi ? dG - hi : 0;
+    contrast = 100 * (0.6 * gauss(outside, 0.09) + 0.4 * gauss(dG - dOpt, 0.13));
     if (dG > hi + 0.1) { contrast *= 0.8; note = 'high-contrast spike'; }
     if (dG < 0.06) { contrast *= 0.6; note = 'close to skin lightness (washed out)'; }
   } else { const [lMin, lMax] = spec.lightnessBounds; contrast = 100 * gauss(g.L - (lMin + lMax) / 2, (lMax - lMin) / 2.2); note = 'no face data'; }
+  if (spec.comfortL) { // gentle pull toward the season's sweet-spot lightness
+    const [cl, ch] = spec.comfortL, out = g.L < cl ? (cl - g.L) / 0.07 : g.L > ch ? (g.L - ch) / 0.12 : 0;
+    contrast *= 1 - 0.25 * clamp(out, 0, 1);
+  }
   const cap = Math.max(0.03, chromaCap(spec, g.L));
   const intensity = subject?.deltaLUser == null ? 0.5 : clamp(subject.deltaLUser / 0.6, 0, 1);
   const cOpt = cap * (0.4 + 0.45 * intensity);

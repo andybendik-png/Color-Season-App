@@ -29,6 +29,24 @@ describe('season specs', () => {
     expect(checkGates(s, { L: 0.95, C: 0.02, h: 250 }).ok).toBe(false); // L>0.91
     expect(checkGates(s, { L: 0.6, C: 0.06, h: 250 }).ok).toBe(true);
   });
+  it('closes the warm brown / cocoa leak in cool seasons', () => {
+    const cool = ['soft-summer', 'light-summer', 'true-summer', 'deep-winter', 'true-winter', 'bright-winter'] as const;
+    for (const id of cool) {
+      expect(checkGates(SEASON_SPECS[id], { L: 0.40, C: 0.02, h: 25 }).ok, `${id} cocoa`).toBe(false);
+      expect(checkGates(SEASON_SPECS[id], { L: 0.30, C: 0.012, h: 40 }).ok, `${id} espresso`).toBe(false);
+      expect(checkGates(SEASON_SPECS[id], { L: 0.60, C: 0.015, h: 125 }).ok, `${id} moss/grey-olive`).toBe(false);
+    }
+    expect(checkGates(SEASON_SPECS['soft-summer'], { L: 0.45, C: 0.02, h: 185 }).ok).toBe(false); // dark teal-green neutral
+    expect(checkGates(SEASON_SPECS['soft-summer'], { L: 0.40, C: 0.02, h: 260 }).ok).toBe(true);  // slate
+    expect(checkGates(SEASON_SPECS['soft-summer'], { L: 0.42, C: 0.02, h: 330 }).ok).toBe(true);  // cool plum-taupe
+  });
+  it('contrast bands follow the requested tiers', () => {
+    const r = (id: string) => SEASON_SPECS[id as keyof typeof SEASON_SPECS].targetContrastRange;
+    expect(r('soft-summer')).toEqual([0.14, 0.34]);
+    expect(r('light-summer')).toEqual([0.08, 0.26]); expect(r('light-spring')).toEqual([0.08, 0.26]);
+    expect(r('true-summer')).toEqual([0.22, 0.44]); expect(r('true-autumn')).toEqual([0.22, 0.44]);
+    for (const id of ['deep-winter', 'true-winter', 'bright-winter', 'bright-spring', 'deep-autumn']) expect(r(id)).toEqual([0.32, 0.60]);
+  });
   it('cool seasons reject warm hues, warm seasons reject cool hues', () => {
     expect(checkGates(SEASON_SPECS['true-winter'], { L: 0.6, C: 0.15, h: 55 }).ok).toBe(false);
     expect(checkGates(SEASON_SPECS['true-autumn'], { L: 0.5, C: 0.12, h: 290 }).ok).toBe(false);
@@ -62,7 +80,8 @@ describe.each(ids)('%s', (id) => {
       // ΔE2000 on the median colour
       const rgb = medianToHex(med); expect(deltaE2000(describeHex(rgb).lab, t.lab), `${p.name} ΔE2000`).toBeLessThanOrEqual(2.5);
       for (const z of spec.bannedHueZones) {
-        const hh = med.h, inZ = z.hMin <= z.hMax ? hh >= z.hMin && hh <= z.hMax : hh >= z.hMin || hh <= z.hMax;
+        // 8-bit quantisation moves hue by up to ~1.5° at high chroma, so the zone is shrunk by that at its edges
+        const hh = med.h, a0 = z.hMin + 1.5, b0 = z.hMax - 1.5, inZ = (z.belowL === undefined || med.L < z.belowL) && (a0 <= b0 ? hh >= a0 && hh <= b0 : hh >= a0 || hh <= b0);
         if (inZ) expect(med.C, `${p.name} drifted into banned zone`).toBeLessThanOrEqual(z.maxAllowedC + 0.006);
       }
     }
@@ -103,6 +122,13 @@ describe('Face-to-Garment ranking archetypes', () => {
     const spec = SEASON_SPECS['true-winter'], g = gatePalette(spec, pal('true-winter')).passed;
     const top = sortGarments(g, 'match', spec, A.deepSkinBlackHair)[0];
     expect(Math.abs(hexToOklch(top.hex).L - 0.42)).toBeGreaterThan(0.06);
+  });
+  it('a high-contrast person does not bury Soft Summer midtone staples under dark colours', () => {
+    const spec = SEASON_SPECS['soft-summer'], g = gatePalette(spec, pal('soft-summer')).passed, ranked = sortGarments(g, 'match', spec, A.highContrast);
+    const top10 = ranked.slice(0, 10).map((x) => hexToOklch(x.hex).L);
+    expect(top10.every((L) => L >= 0.38 && L <= 0.8)).toBe(true);
+    const rankOf = (n: string) => ranked.findIndex((x) => x.name === n);
+    for (const n of ['Dusty Blue', 'Lavender Grey']) expect(rankOf(n), n).toBeGreaterThanOrEqual(0), expect(rankOf(n), n).toBeLessThan(ranked.length * 0.75);
   });
   it('sorting modes order correctly and scores are 0..100', () => {
     const spec = SEASON_SPECS['soft-summer'], g = gatePalette(spec, pal('soft-summer')).passed;
