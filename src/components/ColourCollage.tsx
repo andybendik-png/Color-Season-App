@@ -6,6 +6,9 @@ import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTarge
 import { segmentLabels } from '../engine/segmentation';
 import { verifyPalette } from '../engine/paletteVerify';
 import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
+import { SEASON_SPECS, gatePalette } from '../engine/oklchSeasons';
+import { prepareStrictRecolour } from '../engine/strictRecolour';
+import { scoreHex, sortGarments, subjectFromLabels, subjectFromPoints, type SortMode, type SubjectFeatures } from '../engine/faceGarmentRanking';
 
 export interface TileSave { hex: string; name: string; photo: string | null; pick?: { x: number; y: number }; category?: SavedSample['category'] }
 interface Props { sample: SavedSample; people: SavedAnalysis[]; defaultTarget: TargetChoice | null; onClose: () => void; onToast: (m: string) => void; onSaveTiles: (items: TileSave[]) => Promise<void> | void }
@@ -23,6 +26,9 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   const [gap, setGap] = useState(8);
   const [labels, setLabels] = useState(true);
   const [showSeason, setShowSeason] = useState(true);
+  const [strict, setStrict] = useState(false);
+  const [sortBy, setSortBy] = useState<SortMode>('match');
+  const [subject, setSubject] = useState<SubjectFeatures | null>(null);
   const [dark, setDark] = useState(false);
   const [original, setOriginal] = useState(true);
   const [variety, setVariety] = useState(40);
@@ -42,17 +48,24 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   const seasonId = target?.id ?? PRIMARY_SEASON;
   // every candidate colour is re-checked against the season; failures are dropped so picks are regenerated from the ones that pass
   const check = useMemo(() => verifyPalette(SEASON_BY_ID[seasonId].palette.map(([name, hex]) => ({ name, hex })), seasonId), [seasonId]);
-  const palette: Swatch[] = check.verified;
+  const spec = SEASON_SPECS[seasonId];
+  const gated = useMemo(() => gatePalette(spec, check.verified), [spec, check]);
+  const palette: Swatch[] = strict ? gated.passed : check.verified;
   const verdictOf = useMemo(() => new Map(check.verified.map((v) => [v.hex.toLowerCase(), v.verdict])), [check]);
   const seasonLabel = SEASON_BY_ID[seasonId].name;
   const anchor = anchorMode === 'item' ? sample.hex : custom;
   const nEff = Math.min(n, palette.length);
   const picks = useMemo(() => pickColours(palette, nEff, anchor, variety, seed), [palette, nEff, anchor, variety, seed]);
   const aspect = mode === 'recolour' && img ? img.naturalWidth / img.naturalHeight : 1;
-  const tiles: { hex: string; label: string; orig?: boolean; season?: string }[] = useMemo(() => [
+  const ordered = useMemo(() => (strict ? sortGarments(picks, sortBy, spec, subject) : picks), [strict, picks, sortBy, spec, subject]);
+  const tiles: { hex: string; label: string; orig?: boolean; season?: string; badge?: string; tip?: string }[] = useMemo(() => [
     ...(original ? [{ hex: sample.hex, label: 'Original', orig: true }] : []),
-    ...picks.map((p) => ({ hex: p.hex, label: p.name, season: `${seasonLabel} · ${verdictOf.get(p.hex.toLowerCase()) === 'fit' ? 'Fit' : 'Close'}` })),
-  ], [original, picks, sample.hex, seasonLabel, verdictOf]);
+    ...ordered.map((p) => {
+      const sc = strict ? scoreHex(spec, p.hex, subject) : null;
+      return { hex: p.hex, label: p.name, season: strict ? `${seasonLabel} · Strict OKLCH gates passed` : `${seasonLabel} · ${verdictOf.get(p.hex.toLowerCase()) === 'fit' ? 'Fit' : 'Close'}`,
+        badge: sc ? `${sc.total}%` : undefined, tip: sc ? `${p.name} ${p.hex} — ${sc.total}% match\nSeason Purity ${sc.purity}%\nContrast Match ${sc.contrast}%\nChroma Harmony ${sc.chroma}%${sc.note ? `\n(${sc.note})` : ''}` : undefined };
+    }),
+  ], [original, ordered, sample.hex, seasonLabel, verdictOf, strict, spec, subject]);
   const columns = cols || autoColumns(tiles.length, aspect);
 
   // on-device person/clothes segmentation of the whole photo (once per photo); falls back to colour-only masking
@@ -67,6 +80,21 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
     segmentLabels(cv).then((d) => { if (!dead && d) setSeg({ w, h, data: d }); });
     return () => { dead = true; };
   }, [img, mode]);
+
+  // who the ranking is for: a saved person's photo points, else the photo's own face/hair segmentation, else season-only scoring
+  useEffect(() => {
+    setSubject(null);
+    if (!strict) return;
+    const person = target?.person ? people.find((p) => p.name === target.person) : undefined;
+    if (person) {
+      const i = new Image();
+      i.onload = () => setSubject(subjectFromPoints(i, person.width || i.naturalWidth, person.height || i.naturalHeight, person.points as never));
+      i.src = person.photo;
+    } else if (img && seg) {
+      const cv = document.createElement('canvas'); cv.width = seg.w; cv.height = seg.h; const cx = cv.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings)!;
+      cx.drawImage(img, 0, 0, seg.w, seg.h); setSubject(subjectFromLabels(cx.getImageData(0, 0, seg.w, seg.h), seg.data));
+    }
+  }, [strict, target, people, img, seg]);
 
   useEffect(() => {
     const c = canvasRef.current; if (!c) return;
@@ -98,11 +126,12 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
       }
       prep = prepareRecolour(base, sample.hex, tol, { x: ((pk.x * img.naturalWidth - sx) / cw) * tw, y: ((pk.y * img.naturalHeight - sy) / ch) * th }, tl);
     }
+    const strictPrep = strict && prep && base ? prepareStrictRecolour(base, prep.mask) : null;
     const cache = new Map<string, ImageData>();
     tiles.forEach((t, i) => {
       const x = pad + (i % columns) * (tw + pad), y = pad + Math.floor(i / columns) * (th + lab + pad);
       if (base) {
-        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = prep!.apply(t.hex); cache.set(t.hex, r); return r; })());
+        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = strictPrep ? strictPrep.apply(t.hex).image : prep!.apply(t.hex); cache.set(t.hex, r); return r; })());
         ctx.putImageData(data, x, y);
       } else { ctx.fillStyle = t.hex; ctx.fillRect(x, y, tw, th); }
       if (labels) {
@@ -111,12 +140,18 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
         ctx.fillStyle = dark ? '#9aa0a8' : '#6b7280'; ctx.font = `${Math.max(10, Math.round(tw / 24))}px ui-monospace, monospace`;
         ctx.fillText(t.hex.toUpperCase(), x, y + th + 4 + Math.max(13, Math.round(tw / 18)), tw);
       }
+      if (t.badge) {
+        const f = Math.max(11, Math.round(tw / 18)); ctx.font = `700 ${f}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+        const bw = ctx.measureText(t.badge).width + 14, bh = f + 8, bx = x + tw - bw - 6, by = y + 6;
+        ctx.fillStyle = 'rgba(31,35,40,0.82)'; ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, bh / 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(t.badge, bx + 7, by + bh / 2 + 1);
+      }
       if (showSeason && t.season) {
         ctx.fillStyle = dark ? '#c9b8ff' : '#5b3fc4'; ctx.font = `600 ${Math.max(10, Math.round(tw / 22))}px system-ui, sans-serif`; ctx.textBaseline = 'top';
         ctx.fillText(t.season, x, y + th + 4 + (labels ? 34 : 0) - (labels ? 2 : 0), tw);
       }
     });
-  }, [tiles, columns, tile, gap, labels, showSeason, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg]);
+  }, [tiles, columns, tile, gap, labels, showSeason, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg, strict]);
 
   const download = () => canvasRef.current?.toBlob((b) => {
     if (!b) return onToast('Could not create the image');
@@ -125,7 +160,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, 'image/png');
   const copyHex = async () => { try { await navigator.clipboard.writeText(picks.map((p) => `${p.name} ${p.hex}`).join('\n')); onToast('Colours copied'); } catch { onToast('Copy not available'); } };
-  const tw0 = tile, th0 = Math.round(tile / aspect), lab0 = labels ? 34 : 0;
+  const tw0 = tile, th0 = Math.round(tile / aspect), lab0 = (labels ? 34 : 0) + (showSeason ? 20 : 0);
   const cW = gap + columns * (tw0 + gap), cH = gap + Math.ceil(tiles.length / columns) * (th0 + lab0 + gap);
   const rect = (i: number) => ({ x: gap + (i % columns) * (tw0 + gap), y: gap + Math.floor(i / columns) * (th0 + lab0 + gap) });
   const toggle = (hex: string) => setSelected((s0) => { const n2 = new Set(s0); if (n2.has(hex)) n2.delete(hex); else n2.add(hex); return n2; });
@@ -163,7 +198,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
           <div className="collage__wrap">
             <canvas ref={canvasRef} className="collage__canvas" aria-label={`Collage of ${tiles.length} colours for ${who}`} />
             {tiles.map((t, i) => t.orig ? null : (() => { const r = rect(i); return (
-              <button key={t.hex + i} type="button" className={`collage__sel ${selected.has(t.hex) ? 'is-on' : ''}`} aria-pressed={selected.has(t.hex)} aria-label={`Select ${t.label}`} onClick={() => toggle(t.hex)}
+              <button key={t.hex + i} type="button" className={`collage__sel ${selected.has(t.hex) ? 'is-on' : ''}`} aria-pressed={selected.has(t.hex)} aria-label={`Select ${t.label}`} title={t.tip} onClick={() => toggle(t.hex)}
                 style={{ left: `${(r.x / cW) * 100}%`, top: `${(r.y / cH) * 100}%`, width: `${(tw0 / cW) * 100}%`, height: `${(th0 / cH) * 100}%` }} />); })())}
           </div>
           <p className="small muted">Click tiles to select them, then “Save selected”, or “Save all”. Saved colours appear in Saved like any other picture.</p>
@@ -189,6 +224,16 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
               <button className={`seg__btn ${anchorMode === 'custom' ? 'is-on' : ''}`} onClick={() => setAnchorMode('custom')}>Close to…</button>
             </div>
             {anchorMode === 'custom' && <label className="field"><span>Colour I prefer</span><input type="color" value={custom} onChange={(e) => setCustom(e.target.value)} /></label>}
+            <label className="check"><input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> Strict OKLCH engine (season gates, luminance-decoupled recolour, face ranking)</label>
+            {strict && (
+              <>
+                <label className="field"><span>Sort</span>
+                  <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortMode)}>
+                    <option value="match">Best Match for You</option><option value="light">Light to Dark</option><option value="hue">By Hue</option>
+                  </select></label>
+                <p className="small muted">{gated.failed.length} of {check.verified.length} {seasonLabel} colours fail the strict gates and are skipped. {subject ? `Ranking uses your skin${subject.hairL != null ? ' and hair' : ''} (${subject.source}).` : 'No face found, so ranking uses the season alone.'}</p>
+              </>
+            )}
             <label className="check"><input type="checkbox" checked={original} onChange={(e) => setOriginal(e.target.checked)} /> Include the original</label>
           </div>
           <div className="card">
