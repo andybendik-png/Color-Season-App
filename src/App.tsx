@@ -27,6 +27,7 @@ import { deleteAnalysis, listAnalyses, putAnalysis, type SavedAnalysis } from '.
 import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from './engine/colourCorrection';
 import { describeHex, srgbToHex, hexToSrgb } from './engine/colourConversion';
 import { analyseColour, analyseHex, simpleVerdict } from './engine/seasonalMatching';
+import type { OutfitSeason } from './engine/outfitSeason';
 import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationProfile, type LightingKind } from './storage/calibrationProfiles';
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
@@ -126,6 +127,9 @@ export default function App() {
   const onSample = useCallback((s: CurrentSample) => {
     setCurrent((prev) => (prev && prev.source === s.source && srgbToHex(prev.srgb) === srgbToHex(s.srgb) && prev.stability === s.stability ? prev : s));
   }, []);
+
+  const [outfit, setOutfit] = useState<OutfitSeason | null>(null);
+  const outfitLighting = useMemo(() => ({ settings: basis === 'corrected' ? settings : null, auto: basis === 'corrected' }), [basis, settings]);
 
   const measured = useMemo(() => {
     if (!current) return null;
@@ -280,12 +284,12 @@ export default function App() {
         )}
         {tab === 'scan' && scanMode === 'camera' && (
           <>
-            <CameraView camera={camera} onSample={onSample} radius={radius} onRadius={(r) => { setRadius(r); setSetting('radiusPx', r); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} />
+            <CameraView camera={camera} onSample={onSample} onOutfit={setOutfit} outfitLighting={outfitLighting} radius={radius} onRadius={(r) => { setRadius(r); setSetting('radiusPx', r); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} />
             {measured ? (
               <>
                 <ColourResult analysis={measured.analysis} rawHex={measured.rawHex} correctedHex={measured.correctedHex} basis={basis}
                   onBasis={(b) => { setBasis(b); setSetting('basis', b); }} profileName={active?.name ?? null}
-                  stability={current?.source === 'camera' ? current.stability : undefined} onSave={saveCurrent} saveLabel={camera.state === 'live' ? 'Capture & save' : 'Save colour'} onCopy={copy} clipped={measured.clipped} />
+                  stability={current?.source === 'camera' ? current.stability : undefined} onSave={saveCurrent} saveLabel={camera.state === 'live' ? 'Capture & save' : 'Save colour'} onCopy={copy} clipped={measured.clipped} outfit={outfit} />
                 <SeasonRanking analysis={measured.analysis} />
               </>
             ) : camera.state === 'live' ? <p className="small muted center">Reading colour…</p> : null}

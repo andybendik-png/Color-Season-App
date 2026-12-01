@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from '../engine/colourCorrection';
 import { srgbToHex, hexToSrgb } from '../engine/colourConversion';
 import { samplePoint } from '../hooks/useColourSampling';
+import { outfitFromSource, type OutfitCache } from '../engine/outfitFromCanvas';
+import type { OutfitSeason } from '../engine/outfitSeason';
+import { OutfitBlock } from './ColourResult';
 import { sampleFields, imageFileToDataUrl } from '../engine/sampleFields';
 import { analyseHex, simpleVerdict } from '../engine/seasonalMatching';
 import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
@@ -85,6 +88,21 @@ export function PhotoEditor({ people, sample, photo, initialPick, profiles, acti
     const r = samplePoint(c, pick.x * c.width, pick.y * c.height, pick.r * c.width);
     setRawHex(r ? srgbToHex(r.srgb) : null);
   }, [ready, pick]);
+
+  // Whole-outfit season for the picked spot (clothes mask + clustering); reuses the decoded photo and mask while the picker moves.
+  const [outfit, setOutfit] = useState<OutfitSeason | null>(null);
+  const outfitCache = useRef<OutfitCache | null>(null);
+  useEffect(() => {
+    const c = canvasRef.current;
+    if (!ready || !c) return;
+    let dead = false;
+    const t = setTimeout(() => {
+      outfitFromSource(c, c.width, c.height, { cx: pick.x * c.width, cy: pick.y * c.height, r: pick.r * c.width },
+        { correction: basis === 'corrected' ? settings : null, auto: basis === 'corrected' }, outfitCache, src)
+        .then((o) => { if (!dead) setOutfit(o); }).catch(() => undefined);
+    }, 200);
+    return () => { dead = true; clearTimeout(t); };
+  }, [ready, pick, settings, basis, src]);
 
   const result = useMemo(() => {
     if (!rawHex) return null;
@@ -251,6 +269,7 @@ export function PhotoEditor({ people, sample, photo, initialPick, profiles, acti
                 : <><span className={`pill pill--${result.verdict.tone}`}>{result.verdict.label}</span> <strong>it’s {result.verdict.best}</strong> <span className="muted">· vs Soft Summer</span></>}
             </p>
           )}
+          {outfit && <OutfitBlock outfit={outfit} />}
         </section>
 
         <aside className="pe__side">

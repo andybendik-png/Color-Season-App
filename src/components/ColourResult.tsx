@@ -1,6 +1,7 @@
 import { simpleVerdict, type Analysis } from '../engine/seasonalMatching';
 import type { Stability } from '../engine/sampling';
 import { fmt } from './format';
+import type { OutfitSeason } from '../engine/outfitSeason';
 
 interface Props {
   analysis: Analysis;
@@ -14,11 +15,12 @@ interface Props {
   onCopy: (hex: string) => void;
   clipped?: boolean;
   saveLabel?: string;
+  outfit?: OutfitSeason | null;
 }
 
 const fitClass = (l: string) => (l === 'Excellent' ? 'ok' : l === 'Good' ? 'ok2' : l === 'Fair' ? 'warn' : 'bad');
 
-export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, profileName, stability, onSave, onCopy, clipped, saveLabel }: Props) {
+export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, profileName, stability, onSave, onCopy, clipped, saveLabel, outfit }: Props) {
   const c = analysis.colour;
   const p = analysis.primary;
   const f = p.result.fit;
@@ -57,6 +59,8 @@ export function ColourResult({ analysis, rawHex, correctedHex, basis, onBasis, p
         <p className="verdict__headline">It’s <strong>{v.best}</strong>{v.level === 'close' ? <span className="verdict__sub"> · {p.result.season.name} is #2</span> : null}</p>
         <p className="verdict__meta">similarity index {p.result.similarityIndex}<span> (algorithmic, not a probability)</span></p>
       </div>
+
+      {outfit && <OutfitBlock outfit={outfit} />}
 
       <div className="dims">
         <Dim label="Temperature" value={a.temperature} fit={f.temperature.label} />
@@ -108,3 +112,22 @@ export function Sw({ hex, size = 14 }: { hex: string; size?: number }) {
 }
 import { SEASON_BY_ID } from '../data/seasons';
 const seasonName = (id: keyof typeof SEASON_BY_ID) => SEASON_BY_ID[id].name;
+
+export function OutfitBlock({ outfit }: { outfit: OutfitSeason }) {
+  const shown = outfit.seasons.filter((s) => s.share >= 0.05).slice(0, 3);
+  const spot = outfit.circleTop && outfit.circleTop !== outfit.top.id ? SEASON_BY_ID[outfit.circleTop].name : null;
+  return (
+    <div className="outfit">
+      <p className="verdict__eyebrow">Whole {outfit.region === 'garment' ? 'outfit' : 'sampled area'} · {outfit.confidence}</p>
+      <p className="verdict__headline"><strong>{outfit.top.name}</strong> <span className="muted">{Math.round(outfit.top.share * 100)}%</span></p>
+      <ul className="outfit__bars">
+        {shown.map((s) => (
+          <li key={s.id}><span className="outfit__name">{s.name}</span><span className="outfit__bar"><span style={{ width: `${Math.round(s.share * 100)}%` }} /></span><span className="mono small">{Math.round(s.share * 100)}%</span></li>
+        ))}
+      </ul>
+      <div className="outfit__swatches">{outfit.clusters.map((c) => <span key={c.hex} className="outfit__sw" title={`${c.hex} · ${Math.round(c.share * 100)}% · ${c.topName}`}><Sw hex={c.hex} size={16} /><span className="small muted">{Math.round(c.share * 100)}%</span></span>)}</div>
+      {spot && <p className="small muted">This spot alone reads {spot}; the estimate above uses {outfit.region === 'garment' ? 'the whole garment' : 'the whole circle'}.</p>}
+      <p className="small muted">{outfit.lighting.applied === 'auto' ? `Lighting colour cast corrected automatically${outfit.lighting.uncertain ? ' (low confidence)' : ''}.` : outfit.lighting.applied === 'user' ? 'Using your calibration profile.' : 'No lighting cast detected.'}</p>
+    </div>
+  );
+}
