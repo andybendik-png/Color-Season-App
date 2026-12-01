@@ -5,3 +5,5 @@ public/mediapipe-wasm
 public/models
 tsconfig.tsbuildinfo
 public/ort-wasm
+__pycache__/
+.pytest_cache/
