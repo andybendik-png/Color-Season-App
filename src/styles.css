@@ -521,3 +521,6 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .outfit__bar > span { display: block; height: 100%; background: currentColor; opacity: .6; }
 .outfit__swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
 .outfit__sw { display: inline-flex; align-items: center; gap: 4px; }
+
+.outfit__head { display: flex; align-items: center; gap: 12px; }
+.outfit__crop { max-width: 72px; max-height: 72px; border-radius: 8px; background: repeating-conic-gradient(#8884 0 25%, transparent 0 50%) 0 0 / 12px 12px; }

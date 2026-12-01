@@ -33,8 +33,13 @@ export interface Circle { cx: number; cy: number; r: number }
 export interface OutfitCluster { hex: string; share: number; top: SubSeasonId; topName: string }
 export interface OutfitSeasonShare { id: SubSeasonId; name: string; share: number }
 export interface OutfitLighting { applied: 'user' | 'auto' | 'none'; gains: Vec3; uncertain: boolean }
+/** The item that was judged, and the other items found in the frame (each judged on its own). */
+export interface OutfitGarment { name: string; cropUrl?: string }
+export interface OutfitItem { name: string; area: number; top: SubSeasonId; topName: string; share: number; hex: string; picked: boolean }
 export interface OutfitSeason {
   region: 'garment' | 'circle';
+  garment?: OutfitGarment;       // set when a garment parser identified the picked item
+  items?: OutfitItem[];          // every item found in the visible frame, largest first
   shares: Record<SubSeasonId, number>;
   seasons: OutfitSeasonShare[];  // sorted, descending
   top: OutfitSeasonShare;
@@ -240,7 +245,7 @@ export function blendOutfits(list: OutfitSeason[]): OutfitSeason | null {
   if (!list.length) return null;
   const last = list[list.length - 1];
   const shares = Object.fromEntries(SEASONS.map((s) => [s.id, list.reduce((t, o) => t + o.shares[s.id], 0) / list.length])) as Record<SubSeasonId, number>;
-  return finalise(shares, { region: last.region, clusters: last.clusters, lighting: last.lighting, circleTop: last.circleTop });
+  return finalise(shares, { region: last.region, garment: last.garment, items: last.items, clusters: last.clusters, lighting: last.lighting, circleTop: last.circleTop });
 }
 
 /** Share of the outfit that belongs to one season (default: the app's primary season). */
