@@ -549,3 +549,4 @@ input[type='range'] { width: 100%; accent-color: var(--accent); height: 28px; }
 .tryon__item { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 12px; background: var(--surface-2); border-left: 4px solid var(--v-ok); }
 .tryon__item.bad { border-left-color: var(--v-bad); }
 .linkish { background: none; border: 0; padding: 0; text-align: left; font-weight: 600; color: var(--accent); cursor: pointer; }
+.tryon__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

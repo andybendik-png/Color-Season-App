@@ -9,6 +9,7 @@ import { prepareStrictRecolour } from '../engine/strictRecolour';
 import { FINISH_OPTIONS, materialFor, prepareMaterialRecolour, type FinishChoice } from '../engine/materialSynth';
 import { deleteGarment, getTwin, listGarments, putGarment, putTwin, type GarmentRecord, type TwinRecord } from '../storage/wardrobe';
 import { uid } from '../storage/database';
+import { OutfitStudio } from './OutfitStudio';
 
 const MAX = 768;
 async function decode(file: Blob): Promise<ImageData> {
@@ -108,6 +109,8 @@ export function TryOnStudio() {
             </>}
           </div>)}
       </div>
+
+      <OutfitStudio twin={twin} garments={garments} season={season} />
 
       {garments.length > 0 && <div className="card"><h2>Wardrobe</h2><div className="tryon__grid">{garments.map((g) => (
         <div key={g.id} className={`tryon__item ${g.gate.pass ? 'ok' : 'bad'}`}><button className="linkish" onClick={() => void select(g)}>{g.name}</button>
