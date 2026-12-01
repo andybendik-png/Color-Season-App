@@ -97,12 +97,14 @@ export function PhotoEditor({ people, sample, photo, initialPick, profiles, acti
     if (!ready || !c) return;
     let dead = false;
     const t = setTimeout(() => {
+      // Judge only what is visible: the zoomed-in view (e.g. just the upper body), not the whole photo.
+      const bounds = { x0: view.x * c.width, y0: view.y * c.height, x1: (view.x + view.w) * c.width, y1: (view.y + view.w) * c.height };
       outfitFromSource(c, c.width, c.height, { cx: pick.x * c.width, cy: pick.y * c.height, r: pick.r * c.width },
-        { correction: basis === 'corrected' ? settings : null, auto: basis === 'corrected' }, outfitCache, src)
+        { correction: basis === 'corrected' ? settings : null, auto: basis === 'corrected' }, { bounds, cache: outfitCache, key: src })
         .then((o) => { if (!dead) setOutfit(o); }).catch(() => undefined);
     }, 200);
     return () => { dead = true; clearTimeout(t); };
-  }, [ready, pick, settings, basis, src]);
+  }, [ready, pick, view, settings, basis, src]);
 
   const result = useMemo(() => {
     if (!rawHex) return null;

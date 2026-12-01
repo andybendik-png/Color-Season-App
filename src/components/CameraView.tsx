@@ -77,7 +77,8 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
       busy = true;
       try {
         const lw = lightRef.current;
-        const o = await outfitFromSource(src, sw, sh, { cx: m.x, cy: m.y, r: radius / m.scale }, { correction: lw?.settings ?? null, auto: lw?.auto ?? true });
+        const a = displayToVideo(0, 0, cw, ch, sw, sh), z = displayToVideo(cw, ch, cw, ch, sw, sh); // what the stage actually shows
+        const o = await outfitFromSource(src, sw, sh, { cx: m.x, cy: m.y, r: radius / m.scale }, { correction: lw?.settings ?? null, auto: lw?.auto ?? true }, { bounds: { x0: a.x, y0: a.y, x1: z.x, y1: z.y } });
         if (stopped) return;
         if (o) { recentOutfits.current.push(o); if (recentOutfits.current.length > OUTFIT_CONFIG.smoothFrames) recentOutfits.current.shift(); }
         onOutfit(blendOutfits(recentOutfits.current));

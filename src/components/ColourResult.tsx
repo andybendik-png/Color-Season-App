@@ -118,7 +118,7 @@ export function OutfitBlock({ outfit }: { outfit: OutfitSeason }) {
   const spot = outfit.circleTop && outfit.circleTop !== outfit.top.id ? SEASON_BY_ID[outfit.circleTop].name : null;
   return (
     <div className="outfit">
-      <p className="verdict__eyebrow">Whole {outfit.region === 'garment' ? 'outfit' : 'sampled area'} · {outfit.confidence}</p>
+      <p className="verdict__eyebrow">{outfit.region === 'garment' ? 'Picked garment' : 'Sampled area'} · {outfit.confidence}</p>
       <p className="verdict__headline"><strong>{outfit.top.name}</strong> <span className="muted">{Math.round(outfit.top.share * 100)}%</span></p>
       <ul className="outfit__bars">
         {shown.map((s) => (
@@ -126,7 +126,7 @@ export function OutfitBlock({ outfit }: { outfit: OutfitSeason }) {
         ))}
       </ul>
       <div className="outfit__swatches">{outfit.clusters.map((c) => <span key={c.hex} className="outfit__sw" title={`${c.hex} · ${Math.round(c.share * 100)}% · ${c.topName}`}><Sw hex={c.hex} size={16} /><span className="small muted">{Math.round(c.share * 100)}%</span></span>)}</div>
-      {spot && <p className="small muted">This spot alone reads {spot}; the estimate above uses {outfit.region === 'garment' ? 'the whole garment' : 'the whole circle'}.</p>}
+      {spot && <p className="small muted">This spot alone reads {spot}; the estimate above uses {outfit.region === 'garment' ? 'the whole picked garment' : 'the whole circle'}.</p>}
       <p className="small muted">{outfit.lighting.applied === 'auto' ? `Lighting colour cast corrected automatically${outfit.lighting.uncertain ? ' (low confidence)' : ''}.` : outfit.lighting.applied === 'user' ? 'Using your calibration profile.' : 'No lighting cast detected.'}</p>
     </div>
   );
