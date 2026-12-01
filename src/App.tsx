@@ -16,6 +16,7 @@ import type { GalleryView } from './components/ColourHistory';
 import { imageFileToDataUrl } from './engine/sampleFields';
 import { HexAnalyser } from './components/HexAnalyser';
 import { InfoPanel } from './components/InfoPanel';
+import { TryOnStudio } from './components/TryOnStudio';
 import { SelfieStudio } from './components/SelfieStudio';
 import { FaceStudio } from './components/FaceStudio';
 import { useFaceSession } from './hooks/useFaceSession';
@@ -32,13 +33,13 @@ import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationP
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
 
-// Five tabs (iOS guidance: 3–5). Related tools live as segments inside a tab.
-type Tab = 'scan' | 'colour' | 'face' | 'saved' | 'info';
+// Six tabs (Try-On is a self-contained studio). Related tools live as segments inside a tab.
+type Tab = 'scan' | 'colour' | 'face' | 'saved' | 'tryon' | 'info';
 type ScanMode = 'camera' | 'hex' | 'calibrate';
 type SavedMode = 'colours' | 'compare' | 'shop';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'scan', label: 'Scan', icon: '◎' }, { id: 'colour', label: 'My colours', icon: '◐' }, { id: 'face', label: 'Face', icon: '☺' },
-  { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'info', label: 'Guide', icon: 'i' },
+  { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'tryon', label: 'Try-On', icon: '✦' }, { id: 'info', label: 'Guide', icon: 'i' },
 ];
 
 export default function App() {
@@ -317,6 +318,7 @@ export default function App() {
               onSaveProfile={persistProfile} onCreateProfile={createProfile} onDeleteProfile={removeProfile} draft={draft} setDraft={setDraft} />
           </>
         )}
+        {tab === 'tryon' && <TryOnStudio />}
         {tab === 'info' && <InfoPanel onAnalyse={openHex} />}
       </main>
 

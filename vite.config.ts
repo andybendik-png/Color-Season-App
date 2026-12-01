@@ -5,5 +5,6 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   base: './',
   plugins: [react()],
+  worker: { format: 'es' },
   test: { globals: true, environment: 'node', include: ['src/tests/**/*.test.ts'] },
 });
