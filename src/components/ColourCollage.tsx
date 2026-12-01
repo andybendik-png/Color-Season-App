@@ -8,6 +8,7 @@ import { verifyPalette } from '../engine/paletteVerify';
 import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
 import { SEASON_SPECS, gatePalette } from '../engine/oklchSeasons';
 import { prepareStrictRecolour } from '../engine/strictRecolour';
+import { FINISH_OPTIONS, materialFor, prepareMaterialRecolour, seasonMaterials, syntheticCloth, type FinishChoice } from '../engine/materialSynth';
 import { scoreHex, sortGarments, subjectFromLabels, subjectFromPoints, type SortMode, type SubjectFeatures } from '../engine/faceGarmentRanking';
 
 export interface TileSave { hex: string; name: string; photo: string | null; pick?: { x: number; y: number }; category?: SavedSample['category'] }
@@ -28,6 +29,14 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   const [showSeason, setShowSeason] = useState(true);
   const [strict, setStrict] = useState(false);
   const [sortBy, setSortBy] = useState<SortMode>('match');
+  const [materialOn, setMaterialOn] = useState(true);
+  const [finish, setFinish] = useState<FinishChoice>('auto');
+  const [compare, setCompare] = useState<{ hex: string; label: string } | null>(null);
+  const [cmpPos, setCmpPos] = useState(50);
+  const [cmpFocus, setCmpFocus] = useState({ x: 0.5, y: 0.5 });
+  const renderRef = useRef<{ plain: (hex: string) => ImageData; finished: (hex: string) => ImageData } | null>(null);
+  const cmpOff = useRef<{ a: HTMLCanvasElement; b: HTMLCanvasElement } | null>(null);
+  const cmpA = useRef<HTMLCanvasElement | null>(null), cmpB = useRef<HTMLCanvasElement | null>(null);
   const [subject, setSubject] = useState<SubjectFeatures | null>(null);
   const [dark, setDark] = useState(false);
   const [original, setOriginal] = useState(true);
@@ -49,6 +58,9 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   // every candidate colour is re-checked against the season; failures are dropped so picks are regenerated from the ones that pass
   const check = useMemo(() => verifyPalette(SEASON_BY_ID[seasonId].palette.map(([name, hex]) => ({ name, hex })), seasonId), [seasonId]);
   const spec = SEASON_SPECS[seasonId];
+  // optical material / fabric finish: part of the strict pipeline (runs after chroma stripping, before the sRGB clamp)
+  const material = useMemo(() => (strict && materialOn ? materialFor(seasonId, finish) : null), [strict, materialOn, seasonId, finish]);
+  const plan = useMemo(() => seasonMaterials(seasonId), [seasonId]);
   const gated = useMemo(() => gatePalette(spec, check.verified), [spec, check]);
   const palette: Swatch[] = strict ? gated.passed : check.verified;
   const verdictOf = useMemo(() => new Map(check.verified.map((v) => [v.hex.toLowerCase(), v.verdict])), [check]);
@@ -63,9 +75,9 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
     ...ordered.map((p) => {
       const sc = strict ? scoreHex(spec, p.hex, subject) : null;
       return { hex: p.hex, label: p.name, season: strict ? `${seasonLabel} · Strict OKLCH gates passed` : `${seasonLabel} · ${verdictOf.get(p.hex.toLowerCase()) === 'fit' ? 'Fit' : 'Close'}`,
-        badge: sc ? `${sc.total}%` : undefined, tip: sc ? `${p.name} ${p.hex} — ${sc.total}% match\nSeason Purity ${sc.purity}%\nContrast Match ${sc.contrast}%\nChroma Harmony ${sc.chroma}%${sc.note ? `\n(${sc.note})` : ''}` : undefined };
+        badge: sc ? `${sc.total}%${material ? ` • ${material.shortLabel}` : ''}` : undefined, tip: sc ? `${p.name} ${p.hex} — ${sc.total}% match\nSeason Purity ${sc.purity}%\nContrast Match ${sc.contrast}%\nChroma Harmony ${sc.chroma}%${sc.note ? `\n(${sc.note})` : ''}${material ? `\nFinish: ${material.label} (roughness ${material.specularRoughness.toFixed(2)}, specular ${material.specularAmplitude.toFixed(2)})` : ''}` : undefined };
     }),
-  ], [original, ordered, sample.hex, seasonLabel, verdictOf, strict, spec, subject]);
+  ], [original, ordered, sample.hex, seasonLabel, verdictOf, strict, spec, subject, material]);
   const columns = cols || autoColumns(tiles.length, aspect);
 
   // on-device person/clothes segmentation of the whole photo (once per photo); falls back to colour-only masking
@@ -127,13 +139,26 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
       prep = prepareRecolour(base, sample.hex, tol, { x: ((pk.x * img.naturalWidth - sx) / cw) * tw, y: ((pk.y * img.naturalHeight - sy) / ch) * th }, tl);
     }
     const strictPrep = strict && prep && base ? prepareStrictRecolour(base, prep.mask) : null;
+    // material finish: on the photographed garment, or on a synthetic cloth patch for swatch-only grids
+    let matPrep: ReturnType<typeof prepareMaterialRecolour> | null = null;
+    if (strict && material) {
+      if (base && prep) matPrep = prepareMaterialRecolour(base, prep.mask, material, 1);
+      else if (mode === 'swatch') { const cl = syntheticCloth(tw, th); matPrep = prepareMaterialRecolour(cl.image, cl.mask, material, 1); }
+    }
+    const plain = (hex: string): ImageData => {
+      if (strictPrep) return strictPrep.apply(hex).image;
+      if (prep) return prep.apply(hex);
+      const fl = new ImageData(tw, th), [r, g, b] = [1, 3, 5].map((o) => parseInt(hex.slice(o, o + 2), 16)); for (let k = 0; k < tw * th; k++) fl.data.set([r, g, b, 255], k * 4); return fl;
+    };
+    const finished = (hex: string): ImageData => (matPrep ? matPrep.apply(hex).image : plain(hex));
+    renderRef.current = matPrep ? { plain, finished } : null;
     const cache = new Map<string, ImageData>();
     tiles.forEach((t, i) => {
       const x = pad + (i % columns) * (tw + pad), y = pad + Math.floor(i / columns) * (th + lab + pad);
       if (base) {
-        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = strictPrep ? strictPrep.apply(t.hex).image : prep!.apply(t.hex); cache.set(t.hex, r); return r; })());
+        const data = t.orig ? base : (cache.get(t.hex) ?? (() => { const r = finished(t.hex); cache.set(t.hex, r); return r; })());
         ctx.putImageData(data, x, y);
-      } else { ctx.fillStyle = t.hex; ctx.fillRect(x, y, tw, th); }
+      } else if (matPrep && !t.orig) { ctx.putImageData(finished(t.hex), x, y); } else { ctx.fillStyle = t.hex; ctx.fillRect(x, y, tw, th); }
       if (labels) {
         ctx.fillStyle = dark ? '#e8eaee' : '#1f2328'; ctx.font = `600 ${Math.max(11, Math.round(tw / 20))}px system-ui, sans-serif`; ctx.textBaseline = 'top';
         ctx.fillText(t.label.length > 26 ? t.label.slice(0, 25) + '…' : t.label, x, y + th + 4, tw);
@@ -151,7 +176,25 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
         ctx.fillText(t.season, x, y + th + 4 + (labels ? 34 : 0) - (labels ? 2 : 0), tw);
       }
     });
-  }, [tiles, columns, tile, gap, labels, showSeason, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg, strict]);
+  }, [tiles, columns, tile, gap, labels, showSeason, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg, strict, material]);
+
+  // before/after loupe: offscreen copies are built once per opened swatch, then cropped at 2x around the pointer
+  useEffect(() => {
+    cmpOff.current = null;
+    if (!compare || !renderRef.current) return;
+    const mk = (im: ImageData) => { const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; c.getContext('2d')!.putImageData(im, 0, 0); return c; };
+    cmpOff.current = { a: mk(renderRef.current.plain(compare.hex)), b: mk(renderRef.current.finished(compare.hex)) };
+    setCmpFocus({ x: 0.5, y: 0.5 });
+  }, [compare]);
+  useEffect(() => {
+    const off = cmpOff.current; if (!compare || !off) return;
+    const draw = (cv: HTMLCanvasElement | null, src: HTMLCanvasElement) => {
+      if (!cv) return; cv.width = src.width; cv.height = src.height;
+      const cw = src.width / 2, ch = src.height / 2, sx = Math.min(src.width - cw, Math.max(0, cmpFocus.x * src.width - cw / 2)), sy = Math.min(src.height - ch, Math.max(0, cmpFocus.y * src.height - ch / 2));
+      const cx = cv.getContext('2d')!; cx.imageSmoothingEnabled = true; cx.drawImage(src, sx, sy, cw, ch, 0, 0, src.width, src.height);
+    };
+    draw(cmpA.current, off.a); draw(cmpB.current, off.b);
+  }, [compare, cmpFocus]);
 
   const download = () => canvasRef.current?.toBlob((b) => {
     if (!b) return onToast('Could not create the image');
@@ -200,6 +243,9 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
             {tiles.map((t, i) => t.orig ? null : (() => { const r = rect(i); return (
               <button key={t.hex + i} type="button" className={`collage__sel ${selected.has(t.hex) ? 'is-on' : ''}`} aria-pressed={selected.has(t.hex)} aria-label={`Select ${t.label}`} title={t.tip} onClick={() => toggle(t.hex)}
                 style={{ left: `${(r.x / cW) * 100}%`, top: `${(r.y / cH) * 100}%`, width: `${(tw0 / cW) * 100}%`, height: `${(th0 / cH) * 100}%` }} />); })())}
+            {material && tiles.map((t, i) => t.orig ? null : (() => { const r = rect(i); return (
+              <button key={`cmp-${t.hex}${i}`} type="button" className="collage__cmp" aria-label={`Compare finish on ${t.label}`} title="Before / after finish (2× loupe)" onClick={() => setCompare({ hex: t.hex, label: t.label })}
+                style={{ left: `${((r.x + 6) / cW) * 100}%`, top: `${((r.y + 6) / cH) * 100}%` }}>⇄</button>); })())}
           </div>
           <p className="small muted">Click tiles to select them, then “Save selected”, or “Save all”. Saved colours appear in Saved like any other picture.</p>
           <p className="small muted">{picks.length} colours from {who}'s palette ({palette.length} available){mode === 'recolour' ? '. Recolouring finds the connected area around the picker that has the picked colour and shifts only that. Move the picker onto the item you want changed; lower the reach if neighbouring parts change, raise it if the item is only partly changed.' : '.'}</p>
@@ -227,6 +273,18 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
             <label className="check"><input type="checkbox" checked={strict} onChange={(e) => setStrict(e.target.checked)} /> Strict OKLCH engine (season gates, luminance-decoupled recolour, face ranking)</label>
             {strict && (
               <>
+                <div className="material">
+                  <label className="check"><input type="checkbox" checked={materialOn} onChange={(e) => setMaterialOn(e.target.checked)} /> Optimize Material for Season</label>
+                  {materialOn && (
+                    <>
+                      <label className="field"><span>Finish</span>
+                        <select value={finish} onChange={(e) => setFinish(e.target.value as FinishChoice)}>
+                          {FINISH_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select></label>
+                      <p className="small muted">{finish === 'auto' ? `${seasonLabel} → ${plan.primary.label} (roughness ${plan.primary.specularRoughness.toFixed(2)}). Also suits: ${plan.secondary.map((m) => m.label).join(', ')}.` : finish === 'original' ? 'Keeps the photo’s own fabric look; only colour is changed.' : `${material?.label}: roughness ${material?.specularRoughness.toFixed(2)}. Auto would use ${plan.primary.label} for ${seasonLabel}.`} Hold the pointer over a tile’s ⇄ button to compare before / after.</p>
+                    </>
+                  )}
+                </div>
                 <label className="field"><span>Sort</span>
                   <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortMode)}>
                     <option value="match">Best Match for You</option><option value="light">Light to Dark</option><option value="hue">By Hue</option>
@@ -261,6 +319,22 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
           )}
         </aside>
       </div>
+      {compare && material && (
+        <div className="cmp" role="dialog" aria-label="Before and after fabric finish" onClick={() => setCompare(null)}>
+          <div className="cmp__box" onClick={(e) => e.stopPropagation()}>
+            <div className="cmp__bar"><b>{compare.label}</b><span className="muted">{compare.hex.toUpperCase()} · {material.label}</span><button className="btn btn--sm" onClick={() => setCompare(null)}>Close</button></div>
+            <div className="cmp__view" style={{ aspectRatio: `${tw0} / ${th0}` }}
+              onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); setCmpFocus({ x: (e.clientX - b.left) / b.width, y: (e.clientY - b.top) / b.height }); }}>
+              <canvas ref={cmpA} className="cmp__cv" />
+              <canvas ref={cmpB} className="cmp__cv" style={{ clipPath: `inset(0 0 0 ${cmpPos}%)` }} />
+              <div className="cmp__handle" style={{ left: `${cmpPos}%` }} />
+              <span className="cmp__tag cmp__tag--l">Plain recolour</span><span className="cmp__tag cmp__tag--r">{material.shortLabel}</span>
+            </div>
+            <input className="cmp__range" type="range" min={0} max={100} value={cmpPos} aria-label="Before / after" onChange={(e) => setCmpPos(Number(e.target.value))} />
+            <p className="small muted">2× loupe follows the pointer. Drag the slider to reveal the finished fabric.</p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
