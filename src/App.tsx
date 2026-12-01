@@ -32,19 +32,20 @@ import type { OutfitSeason } from './engine/outfitSeason';
 import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationProfile, type LightingKind } from './storage/calibrationProfiles';
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
+import { Home, DEFAULT_NAV, sanitiseNav } from './components/Home';
 
-// Six tabs (Try-On is a self-contained studio). Related tools live as segments inside a tab.
-type Tab = 'scan' | 'colour' | 'face' | 'saved' | 'tryon' | 'info';
+// Home is always in the navigation; the other items are chosen by the user on Home (persisted in settings 'navItems'). Related tools live as segments inside a tab.
+type Tab = 'home' | 'scan' | 'colour' | 'face' | 'saved' | 'tryon' | 'info';
 type ScanMode = 'camera' | 'hex' | 'calibrate';
 type SavedMode = 'colours' | 'compare' | 'shop';
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'scan', label: 'Scan', icon: '◎' }, { id: 'colour', label: 'My colours', icon: '◐' }, { id: 'face', label: 'Face', icon: '☺' },
+export const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'home', label: 'Home', icon: '⌂' }, { id: 'scan', label: 'Scan', icon: '◎' }, { id: 'colour', label: 'My colours', icon: '◐' }, { id: 'face', label: 'Face', icon: '☺' },
   { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'tryon', label: 'Try-On', icon: '✦' }, { id: 'info', label: 'Guide', icon: 'i' },
 ];
 
 export default function App() {
   const camera = useCamera();
-  const [tab, setTab] = useState<Tab>('scan');
+  const [tab, setTab] = useState<Tab>('home');
   const [scanMode, setScanMode] = useState<ScanMode>('camera');
   const [savedMode, setSavedMode] = useState<SavedMode>('colours');
   const [faceProfile, setFaceProfile] = useState<FaceProfile>(DEFAULT_PROFILE);
@@ -252,6 +253,9 @@ export default function App() {
     } catch (e) { say(e instanceof Error ? e.message : 'Import failed'); }
   };
 
+  const [navItems, setNavItems] = useState<string[]>(DEFAULT_NAV);
+  useEffect(() => { void getSetting<string[]>('navItems', DEFAULT_NAV).then((v) => setNavItems(sanitiseNav(v))); }, []);
+  const updateNav = (n: string[]) => { const v = sanitiseNav(n); setNavItems(v); void setSetting('navItems', v); };
   const goTab = (t: Tab) => { setTab(t); window.scrollTo({ top: 0 }); };
   const openHex = (hex: string) => { setHexSeed(hex); setScanMode('hex'); goTab('scan'); };
   const openSample = (s: SavedSample) => openHex(s.hex);
@@ -276,6 +280,7 @@ export default function App() {
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
       <main className={`main ${tab === 'saved' && savedMode !== 'compare' ? 'main--wide' : ''}`}>
+        {tab === 'home' && <Home nav={navItems} onNav={updateNav} onOpen={(t) => goTab(t as Tab)} />}
         {tab === 'scan' && (
           <div className="seg seg--top" role="group" aria-label="Scan mode">
             <button className={`seg__btn ${scanMode === 'camera' ? 'is-on' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
@@ -366,7 +371,7 @@ export default function App() {
       {accountOpen && <AccountPanel user={user} syncing={syncing} lastSync={lastSync} onSync={doSync} onClose={() => setAccountOpen(false)} />}
 
       <nav className="tabbar" aria-label="Sections">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.id === 'home' || navItems.includes(t.id)).map((t) => (
           <button key={t.id} className={`tabbar__btn ${tab === t.id ? 'is-on' : ''}`} onClick={() => goTab(t.id)} aria-current={tab === t.id ? 'page' : undefined}>
             <span className="tabbar__icon" aria-hidden>{t.icon}</span>
             <span>{t.label}</span>
