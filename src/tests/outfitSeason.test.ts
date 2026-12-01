@@ -55,6 +55,23 @@ describe('outfit season', () => {
     const dist = (a: string, b: string) => { const x = hexToSrgb(a), y = hexToSrgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
     expect(dist(warm.clusters[0].hex, neutral.clusters[0].hex)).toBeLessThan(dist(noFix.clusters[0].hex, neutral.clusters[0].hex));
   });
+  it('judges only the garment under the circle, not other clothes in the frame', () => {
+    const labels = new Uint8Array(W * H); // left garment, gap of background, right garment
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) labels[y * W + x] = x < 50 || x >= 70 ? 4 : 0;
+    const img = image((x) => (x < 60 ? A : B));
+    const left = outfitSeason(img, W, H, labels, { cx: 25, cy: 60, r: 12 })!;
+    const right = outfitSeason(img, W, H, labels, { cx: 95, cy: 60, r: 12 })!;
+    expect(left.clusters).toHaveLength(1);
+    expect(left.top.id).toBe(analyseHex(A).best.season.id);
+    expect(right.top.id).toBe(analyseHex(B).best.season.id);
+  });
+  it('a T-shirt showing under a larger shirt counts by area', () => {
+    const img = image((_x, y) => (y > 100 ? B : A)); // ~17% T-shirt strip under the shirt, one clothes region
+    const o = outfitSeason(img, W, H, allClothes(), { cx: 60, cy: 40, r: 14 })!;
+    expect(o.top.id).toBe(analyseHex(A).best.season.id);
+    expect(o.clusters[0].share).toBeGreaterThan(0.7); // the larger shirt dominates by area
+    expect(o.clusters.length).toBe(2);
+  });
   it('blending recent frames keeps shares summing to 1', () => {
     const a = outfitSeason(image(() => A), W, H, allClothes(), { cx: 60, cy: 60, r: 14 })!;
     const b = outfitSeason(image(() => B), W, H, allClothes(), { cx: 60, cy: 60, r: 14 })!;

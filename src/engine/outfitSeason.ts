@@ -1,5 +1,5 @@
 /**
- * Whole-outfit season estimate.
+ * Picked-garment season estimate (the garment under the circle, over the visible/zoomed area).
  *
  * The single-circle reading collapses a region to ONE colour, so a half/half shirt flips season as the circle
  * moves. Here the garment's pixels are clustered into a few colours, each cluster is classified with the normal
@@ -22,7 +22,7 @@ export const OUTFIT_CONFIG = {
   minShare: 0.05,        // clusters below this share are noise (button, seam)
   trim: 0.04,            // share of darkest / brightest pixels dropped (deep shadow, specular)
   temperature: 3.5,      // softmax temperature in ranking-distance units
-  garmentMinArea: 0.03,  // clothes mask must cover this much of the frame to be trusted
+  garmentMinArea: 0.02,  // the picked garment must cover this much of the (visible) frame to be trusted
   wbDamp: 0.6,           // fraction of the estimated cast that is corrected
   wbClamp: [0.85, 1.18] as [number, number],
   wbMinPixels: 200,
@@ -49,6 +49,8 @@ export interface OutfitOptions {
   correction?: CorrectionSettings | null;
   /** Disable the automatic lighting fix (e.g. the user chose "raw"). */
   auto?: boolean;
+  /** Lighting gains measured on a wider frame (e.g. the whole photo while the view is zoomed in). */
+  gains?: { gains: Vec3; uncertain: boolean };
 }
 
 const lumaOf = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -88,16 +90,27 @@ function gatherPixels(data: Uint8ClampedArray, w: number, h: number, labels: Uin
   let idx: number[] = [];
   let region: 'garment' | 'circle' = 'circle';
   if (labels) {
-    const garment: number[] = [];
-    for (let k = 0; k < w * h; k++) if (labels[k] === 4 && data[k * 4 + 3] > 200) garment.push(k);
-    const cx = Math.min(w - 1, Math.max(0, Math.round(circle.cx))), cy = Math.min(h - 1, Math.max(0, Math.round(circle.cy)));
-    // Is the circle on clothes? Look at the centre and a few points around it, so one stray pixel does not decide.
-    let on = 0, tot = 0;
-    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const x = Math.min(w - 1, Math.max(0, Math.round(cx + dx * circle.r * 0.5))), y = Math.min(h - 1, Math.max(0, Math.round(cy + dy * circle.r * 0.5)));
-      tot++; if (labels[y * w + x] === 4) on++;
+    // The picked garment = the connected clothes region the circle sits on (a shirt with a T-shirt showing under it is
+    // one region, so the larger area dominates; trousers or a separate jacket are other regions and are left out).
+    const seeds: number[] = [];
+    const r2 = circle.r * circle.r;
+    for (let y = Math.max(0, Math.floor(circle.cy - circle.r)); y <= Math.min(h - 1, Math.ceil(circle.cy + circle.r)); y++)
+      for (let x = Math.max(0, Math.floor(circle.cx - circle.r)); x <= Math.min(w - 1, Math.ceil(circle.cx + circle.r)); x++)
+        if ((x - circle.cx) ** 2 + (y - circle.cy) ** 2 <= r2 && labels[y * w + x] === 4 && data[(y * w + x) * 4 + 3] > 200) seeds.push(y * w + x);
+    const circleArea = Math.PI * r2;
+    if (seeds.length >= Math.max(3, circleArea * 0.25)) {
+      const seen = new Uint8Array(w * h), q = seeds;
+      for (const k of seeds) seen[k] = 1;
+      const comp: number[] = [];
+      for (let qi = 0; qi < q.length; qi++) {
+        const k = q[qi]; comp.push(k);
+        const x = k % w, y = (k - x) / w;
+        for (const n of [x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1, y > 0 ? k - w : -1, y < h - 1 ? k + w : -1]) {
+          if (n >= 0 && !seen[n] && labels[n] === 4 && data[n * 4 + 3] > 200) { seen[n] = 1; q.push(n); }
+        }
+      }
+      if (comp.length >= w * h * C.garmentMinArea) { idx = comp; region = 'garment'; }
     }
-    if (garment.length >= w * h * C.garmentMinArea && on / tot >= 0.4) { idx = garment; region = 'garment'; }
   }
   if (region === 'circle') {
     const r2 = circle.r * circle.r;
@@ -179,7 +192,7 @@ export function outfitSeason(data: Uint8ClampedArray, w: number, h: number, labe
 
   // Lighting: user's profile wins; otherwise automatic fix (unless disabled).
   const user = opt.correction && !isIdentity(opt.correction) ? opt.correction : null;
-  const auto = !user && opt.auto !== false ? autoLightingGains(data, w, h, labels) : null;
+  const auto = !user && opt.auto !== false ? (opt.gains ?? autoLightingGains(data, w, h, labels)) : null;
   const lighting: OutfitLighting = user ? { applied: 'user', gains: [1, 1, 1], uncertain: false }
     : auto && (auto.gains[0] !== 1 || auto.gains[1] !== 1 || auto.gains[2] !== 1) ? { applied: 'auto', gains: auto.gains, uncertain: auto.uncertain }
     : { applied: 'none', gains: [1, 1, 1], uncertain: auto?.uncertain ?? false };
