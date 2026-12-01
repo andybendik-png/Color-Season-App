@@ -4,3 +4,4 @@ dist
 public/mediapipe-wasm
 public/models
 tsconfig.tsbuildinfo
+public/ort-wasm

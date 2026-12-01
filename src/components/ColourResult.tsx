@@ -118,14 +118,20 @@ export function OutfitBlock({ outfit }: { outfit: OutfitSeason }) {
   const spot = outfit.circleTop && outfit.circleTop !== outfit.top.id ? SEASON_BY_ID[outfit.circleTop].name : null;
   return (
     <div className="outfit">
-      <p className="verdict__eyebrow">{outfit.region === 'garment' ? 'Picked garment' : 'Sampled area'} · {outfit.confidence}</p>
-      <p className="verdict__headline"><strong>{outfit.top.name}</strong> <span className="muted">{Math.round(outfit.top.share * 100)}%</span></p>
+      <p className="verdict__eyebrow">{outfit.region === 'garment' ? `Picked item${outfit.garment ? `: ${outfit.garment.name}` : ''}` : 'Sampled area'} · {outfit.confidence}</p>
+      <div className="outfit__head">
+        {outfit.garment?.cropUrl && <img className="outfit__crop" src={outfit.garment.cropUrl} alt={`${outfit.garment.name} cut out`} />}
+        <p className="verdict__headline"><strong>{outfit.top.name}</strong> <span className="muted">{Math.round(outfit.top.share * 100)}%</span></p>
+      </div>
       <ul className="outfit__bars">
         {shown.map((s) => (
           <li key={s.id}><span className="outfit__name">{s.name}</span><span className="outfit__bar"><span style={{ width: `${Math.round(s.share * 100)}%` }} /></span><span className="mono small">{Math.round(s.share * 100)}%</span></li>
         ))}
       </ul>
       <div className="outfit__swatches">{outfit.clusters.map((c) => <span key={c.hex} className="outfit__sw" title={`${c.hex} · ${Math.round(c.share * 100)}% · ${c.topName}`}><Sw hex={c.hex} size={16} /><span className="small muted">{Math.round(c.share * 100)}%</span></span>)}</div>
+      {outfit.items && outfit.items.length > 1 && (
+        <p className="small muted">Also in view: {outfit.items.filter((i) => !i.picked).map((i) => `${i.name} → ${i.topName}`).join(' · ')}</p>
+      )}
       {spot && <p className="small muted">This spot alone reads {spot}; the estimate above uses {outfit.region === 'garment' ? 'the whole picked garment' : 'the whole circle'}.</p>}
       <p className="small muted">{outfit.lighting.applied === 'auto' ? `Lighting colour cast corrected automatically${outfit.lighting.uncertain ? ' (low confidence)' : ''}.` : outfit.lighting.applied === 'user' ? 'Using your calibration profile.' : 'No lighting cast detected.'}</p>
     </div>

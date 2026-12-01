@@ -5,7 +5,7 @@ import { displayToVideo, stabilityOf, type Stability } from '../engine/sampling'
 import type { Vec3 } from '../engine/colourConversion';
 import type { PhotoPick } from '../storage/colourHistory';
 import type { CorrectionSettings } from '../engine/colourCorrection';
-import { outfitFromSource } from '../engine/outfitFromCanvas';
+import { outfitFromSource, type OutfitCache } from '../engine/outfitFromCanvas';
 import { blendOutfits, OUTFIT_CONFIG, type OutfitSeason } from '../engine/outfitSeason';
 
 export type SizeKey = 'S' | 'M' | 'L';
@@ -37,6 +37,8 @@ interface Props {
 export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled, onOutfit, outfitLighting }: Props) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const frozenRef = useRef<HTMLCanvasElement | null>(null);
+  const outfitCache = useRef<OutfitCache | null>(null); // parsing of the frozen frame, reused while the circle moves
+  const frozenKey = useRef('');
   const [frozen, setFrozen] = useState(false);
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null);
   const [showControls, setShowControls] = useState(false);
@@ -78,7 +80,7 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
       try {
         const lw = lightRef.current;
         const a = displayToVideo(0, 0, cw, ch, sw, sh), z = displayToVideo(cw, ch, cw, ch, sw, sh); // what the stage actually shows
-        const o = await outfitFromSource(src, sw, sh, { cx: m.x, cy: m.y, r: radius / m.scale }, { correction: lw?.settings ?? null, auto: lw?.auto ?? true }, { bounds: { x0: a.x, y0: a.y, x1: z.x, y1: z.y } });
+        const o = await outfitFromSource(src, sw, sh, { cx: m.x, cy: m.y, r: radius / m.scale }, { correction: lw?.settings ?? null, auto: lw?.auto ?? true }, { bounds: { x0: a.x, y0: a.y, x1: z.x, y1: z.y }, ...(frozen ? { cache: outfitCache, key: frozenKey.current } : {}) });
         if (stopped) return;
         if (o) { recentOutfits.current.push(o); if (recentOutfits.current.length > OUTFIT_CONFIG.smoothFrames) recentOutfits.current.shift(); }
         onOutfit(blendOutfits(recentOutfits.current));
@@ -102,6 +104,7 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
     if (mirrored) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
     ctx.drawImage(video, 0, 0, c.width, c.height);
     ctx.restore();
+    frozenKey.current = String(Date.now()); outfitCache.current = null;
     setFrozen(true); setPick(null);
   };
   const resume = () => { setFrozen(false); setPick(null); };

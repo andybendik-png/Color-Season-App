@@ -11,11 +11,12 @@
     "audit:palettes": "vitest run src/tests/paletteCoherence.test.ts",
     "prebuild": "node scripts/copy-assets.mjs",
     "predev": "node scripts/copy-assets.mjs",
-    "fetch-model": "mkdir -p public/models && curl -fsSL -o public/models/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task && curl -fsSL -o public/models/selfie_multiclass.tflite https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite"
+    "fetch-model": "mkdir -p public/models && curl -fsSL -o public/models/face_landmarker.task https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task && curl -fsSL -o public/models/selfie_multiclass.tflite https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite && curl -fsSL -o public/models/segformer_b2_clothes_q.onnx https://huggingface.co/Xenova/segformer_b2_clothes/resolve/main/onnx/model_quantized.onnx"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^1.2.3",
     "firebase": "^13.3.0",
+    "onnxruntime-web": "^1.22.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
