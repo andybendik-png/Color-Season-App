@@ -4,6 +4,7 @@ import { type SavedAnalysis } from '../storage/analyses';
 import type { SavedSample } from '../storage/colourHistory';
 import { SeasonTargetSelect, seasonName, type TargetChoice } from './SeasonTargetSelect';
 import { segmentLabels } from '../engine/segmentation';
+import { verifyPalette } from '../engine/paletteVerify';
 import { autoColumns, pickColours, prepareRecolour, type Swatch } from '../engine/recolour';
 
 export interface TileSave { hex: string; name: string; photo: string | null; pick?: { x: number; y: number }; category?: SavedSample['category'] }
@@ -21,6 +22,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   const [tile, setTile] = useState(260);
   const [gap, setGap] = useState(8);
   const [labels, setLabels] = useState(true);
+  const [showSeason, setShowSeason] = useState(true);
   const [dark, setDark] = useState(false);
   const [original, setOriginal] = useState(true);
   const [variety, setVariety] = useState(40);
@@ -38,15 +40,19 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
   }, [sample.photo]);
 
   const seasonId = target?.id ?? PRIMARY_SEASON;
-  const palette: Swatch[] = useMemo(() => SEASON_BY_ID[seasonId].palette.map(([name, hex]) => ({ name, hex })), [seasonId]);
+  // every candidate colour is re-checked against the season; failures are dropped so picks are regenerated from the ones that pass
+  const check = useMemo(() => verifyPalette(SEASON_BY_ID[seasonId].palette.map(([name, hex]) => ({ name, hex })), seasonId), [seasonId]);
+  const palette: Swatch[] = check.verified;
+  const verdictOf = useMemo(() => new Map(check.verified.map((v) => [v.hex.toLowerCase(), v.verdict])), [check]);
+  const seasonLabel = SEASON_BY_ID[seasonId].name;
   const anchor = anchorMode === 'item' ? sample.hex : custom;
   const nEff = Math.min(n, palette.length);
   const picks = useMemo(() => pickColours(palette, nEff, anchor, variety, seed), [palette, nEff, anchor, variety, seed]);
   const aspect = mode === 'recolour' && img ? img.naturalWidth / img.naturalHeight : 1;
-  const tiles: { hex: string; label: string; orig?: boolean }[] = useMemo(() => [
+  const tiles: { hex: string; label: string; orig?: boolean; season?: string }[] = useMemo(() => [
     ...(original ? [{ hex: sample.hex, label: 'Original', orig: true }] : []),
-    ...picks.map((p) => ({ hex: p.hex, label: p.name })),
-  ], [original, picks, sample.hex]);
+    ...picks.map((p) => ({ hex: p.hex, label: p.name, season: `${seasonLabel} · ${verdictOf.get(p.hex.toLowerCase()) === 'fit' ? 'Fit' : 'Close'}` })),
+  ], [original, picks, sample.hex, seasonLabel, verdictOf]);
   const columns = cols || autoColumns(tiles.length, aspect);
 
   // on-device person/clothes segmentation of the whole photo (once per photo); falls back to colour-only masking
@@ -67,7 +73,7 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
     if (mode === 'recolour' && !img) return;
     const tw = tile, th = Math.round(tile / aspect);
     const rows = Math.ceil(tiles.length / columns), pad = gap;
-    const lab = labels ? 34 : 0;
+    const lab = (labels ? 34 : 0) + (showSeason ? 20 : 0);
     c.width = pad + columns * (tw + pad); c.height = pad + rows * (th + lab + pad);
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = dark ? '#16181c' : '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
@@ -105,8 +111,12 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
         ctx.fillStyle = dark ? '#9aa0a8' : '#6b7280'; ctx.font = `${Math.max(10, Math.round(tw / 24))}px ui-monospace, monospace`;
         ctx.fillText(t.hex.toUpperCase(), x, y + th + 4 + Math.max(13, Math.round(tw / 18)), tw);
       }
+      if (showSeason && t.season) {
+        ctx.fillStyle = dark ? '#c9b8ff' : '#5b3fc4'; ctx.font = `600 ${Math.max(10, Math.round(tw / 22))}px system-ui, sans-serif`; ctx.textBaseline = 'top';
+        ctx.fillText(t.season, x, y + th + 4 + (labels ? 34 : 0) - (labels ? 2 : 0), tw);
+      }
     });
-  }, [tiles, columns, tile, gap, labels, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg]);
+  }, [tiles, columns, tile, gap, labels, showSeason, dark, mode, img, aspect, tol, zoomItem, sample.hex, sample.pick, seg]);
 
   const download = () => canvasRef.current?.toBlob((b) => {
     if (!b) return onToast('Could not create the image');
@@ -192,6 +202,8 @@ export function ColourCollage({ sample, people, defaultTarget, onClose, onToast,
             <label className="slider"><span className="slider__top"><span>Gap</span><span className="mono">{gap}px</span></span>
               <input type="range" min={0} max={32} value={gap} onChange={(e) => setGap(Number(e.target.value))} /></label>
             <label className="check"><input type="checkbox" checked={labels} onChange={(e) => setLabels(e.target.checked)} /> Colour names and HEX</label>
+            <label className="check"><input type="checkbox" checked={showSeason} onChange={(e) => setShowSeason(e.target.checked)} /> Colour season (verified)</label>
+            {check.rejected.length > 0 && <p className="muted">{check.rejected.length} {seasonLabel} palette colour{check.rejected.length > 1 ? 's' : ''} failed the season check and {check.rejected.length > 1 ? 'were' : 'was'} replaced.</p>}
             <label className="check"><input type="checkbox" checked={dark} onChange={(e) => setDark(e.target.checked)} /> Dark background</label>
           </div>
           {mode === 'recolour' && (
