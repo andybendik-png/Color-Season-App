@@ -51,7 +51,7 @@ const lut = (() => { const t = new Float32Array(256); for (let i = 0; i < 256; i
 const toSrgb8 = (c: number) => { const v = c <= 0.0031308 ? 12.92 * c : 1.055 * Math.max(0, c) ** (1 / 2.4) - 0.055; return Math.max(0, Math.min(255, Math.round(v * 255))); };
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-export interface RecolourPrep { apply: (toHex: string) => ImageData; fromHex: string; coverage: number }
+export interface RecolourPrep { apply: (toHex: string) => ImageData; fromHex: string; coverage: number; /** soft item mask (0..1), W*H */ mask: Float32Array; width: number; height: number }
 
 const toOk = (R: number, G: number, B: number) => {
   const l_ = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
@@ -132,7 +132,7 @@ export function prepareRecolour(src: ImageData, fromHex: string, tolerance = 0.5
   const hex = '#' + fromOut.map((v) => v.toString(16).padStart(2, '0')).join('');
 
   return {
-    fromHex: hex, coverage: cov / N,
+    fromHex: hex, coverage: cov / N, mask, width: W, height: H,
     apply(toHex: string) {
       const t = ok(toHex), out = new ImageData(W, H), o = out.data;
       for (let k = 0; k < N; k++) {
