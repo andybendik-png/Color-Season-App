@@ -4,6 +4,9 @@ import { useColourSampling, samplePoint } from '../hooks/useColourSampling';
 import { displayToVideo, stabilityOf, type Stability } from '../engine/sampling';
 import type { Vec3 } from '../engine/colourConversion';
 import type { PhotoPick } from '../storage/colourHistory';
+import type { CorrectionSettings } from '../engine/colourCorrection';
+import { outfitFromSource } from '../engine/outfitFromCanvas';
+import { blendOutfits, OUTFIT_CONFIG, type OutfitSeason } from '../engine/outfitSeason';
 
 export type SizeKey = 'S' | 'M' | 'L';
 export const SIZE_RADIUS: Record<SizeKey, number> = { S: 12, M: 26, L: 48 };
@@ -25,9 +28,13 @@ interface Props {
   /** When set, a Capture button sits directly under the camera. */
   onCapture?: () => void;
   captureDisabled?: boolean;
+  /** Receives the whole-outfit season estimate (smoothed over recent frames). */
+  onOutfit?: (o: OutfitSeason | null) => void;
+  /** User's correction + whether the automatic lighting fix may run. */
+  outfitLighting?: { settings: CorrectionSettings | null; auto: boolean };
 }
 
-export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled }: Props) {
+export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled, onOutfit, outfitLighting }: Props) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const frozenRef = useRef<HTMLCanvasElement | null>(null);
   const [frozen, setFrozen] = useState(false);
@@ -48,6 +55,40 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
 
   useEffect(() => { if (sample && !frozen) onSample({ ...sample, source: 'camera' }); }, [sample, frozen, onSample]);
   useEffect(() => { if (!live) { setFrozen(false); setPick(null); } }, [live]);
+
+
+  // Whole-outfit season: re-estimated about once a second (live) or when the picked point moves (frozen).
+  const lightRef = useRef(outfitLighting); lightRef.current = outfitLighting;
+  const recentOutfits = useRef<OutfitSeason[]>([]);
+  useEffect(() => {
+    if (!onOutfit || !live || !video) return;
+    let stopped = false, busy = false;
+    recentOutfits.current = [];
+    const run = async () => {
+      if (busy || stopped) return;
+      const stage = stageRef.current;
+      if (!stage) return;
+      const cw = stage.clientWidth, ch = stage.clientHeight;
+      let src: HTMLVideoElement | HTMLCanvasElement, sw: number, sh: number, dx = cw / 2, dy = ch / 2;
+      if (frozen && frozenRef.current) { src = frozenRef.current; sw = src.width; sh = src.height; if (pick) { dx = pick.x; dy = pick.y; } }
+      else { src = video; sw = video.videoWidth; sh = video.videoHeight; if (video.readyState < 2) return; }
+      if (!sw || !sh || !cw || !ch) return;
+      const m = displayToVideo(dx, dy, cw, ch, sw, sh);
+      busy = true;
+      try {
+        const lw = lightRef.current;
+        const o = await outfitFromSource(src, sw, sh, { cx: m.x, cy: m.y, r: radius / m.scale }, { correction: lw?.settings ?? null, auto: lw?.auto ?? true });
+        if (stopped) return;
+        if (o) { recentOutfits.current.push(o); if (recentOutfits.current.length > OUTFIT_CONFIG.smoothFrames) recentOutfits.current.shift(); }
+        onOutfit(blendOutfits(recentOutfits.current));
+      } catch { /* outfit estimate is an add-on; never break the live reading */ }
+      finally { busy = false; }
+    };
+    recentOutfits.current = [];
+    const t = setInterval(run, frozen ? 100000 : 900);
+    run();
+    return () => { stopped = true; clearInterval(t); };
+  }, [onOutfit, live, video, frozen, pick, radius]);
 
   const freeze = () => {
     if (!video || !video.videoWidth) return;
