@@ -23,8 +23,12 @@ import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationP
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
 import { Home, DEFAULT_NAV, sanitiseNav } from './components/Home';
+import type { CatalogueItem } from './catalogue/catalogue';
+import { buildAnalysis } from './catalogue/analyse';
+import { patchCatalogueItem } from './storage/catalogueStore';
 
 // Heavy screens load on first use, so the first paint only ships the scanner.
+const CatalogueTab = lazy(() => import('./components/CatalogueTab').then((m) => ({ default: m.CatalogueTab })));
 const ShopTab = lazy(() => import('./components/ShopTab').then((m) => ({ default: m.ShopTab })));
 const ColourComparison = lazy(() => import('./components/ColourComparison').then((m) => ({ default: m.ColourComparison })));
 const PhotoEditor = lazy(() => import('./components/PhotoEditor').then((m) => ({ default: m.PhotoEditor })));
@@ -37,12 +41,12 @@ const AccountPanel = lazy(() => import('./components/AccountPanel').then((m) => 
 const CalibrationPanel = lazy(() => import('./components/CalibrationPanel').then((m) => ({ default: m.CalibrationPanel })));
 
 // Home is always in the navigation; the other items are chosen by the user on Home (persisted in settings 'navItems'). Related tools live as segments inside a tab.
-type Tab = 'home' | 'scan' | 'colour' | 'face' | 'saved' | 'tryon' | 'info';
+type Tab = 'home' | 'scan' | 'colour' | 'face' | 'saved' | 'catalogue' | 'tryon' | 'info';
 type ScanMode = 'camera' | 'hex' | 'calibrate';
 type SavedMode = 'colours' | 'compare' | 'shop';
 export const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'home', label: 'Home', icon: '⌂' }, { id: 'scan', label: 'Scan', icon: '◎' }, { id: 'colour', label: 'My colours', icon: '◐' }, { id: 'face', label: 'Face', icon: '☺' },
-  { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'tryon', label: 'Try-On', icon: '✦' }, { id: 'info', label: 'Guide', icon: 'i' },
+  { id: 'saved', label: 'Saved', icon: '▦' }, { id: 'catalogue', label: 'Catalogue', icon: '♡' }, { id: 'tryon', label: 'Try-On', icon: '✦' }, { id: 'info', label: 'Guide', icon: 'i' },
 ];
 
 export default function App() {
@@ -64,6 +68,9 @@ export default function App() {
   const [hexSeed, setHexSeed] = useState('#8E9196');
   const captureRef = useRef<(() => CaptureShot | null) | null>(null);
   const [shopRev, setShopRev] = useState(0);
+  const [catRev, setCatRev] = useState(0);
+  /** The Catalogue item currently open in the colour analysis (Scan → HEX), so its verdict can be saved back to it. */
+  const [analysing, setAnalysing] = useState<CatalogueItem | null>(null);
   const [editor, setEditor] = useState<{ sample: SavedSample | null; photo: string; pick?: { x: number; y: number }; shopId?: string } | null>(null);
   const [pending, setPending] = useState<{ draft: SaveDraft; rawHex: string; correctedHex: string; used: 'corrected' | 'raw'; source: SavedSample['source']; stability?: string; profile: CalibrationProfile | null; camera?: 'rear' | 'front'; pick?: PhotoPick } | null>(null);
   const [defaultTarget, setDefaultTarget] = useState<TargetChoice | null>(null);
@@ -259,7 +266,14 @@ export default function App() {
   useEffect(() => { void getSetting<string[]>('navItems', DEFAULT_NAV).then((v) => setNavItems(sanitiseNav(v))); }, []);
   const updateNav = (n: string[]) => { const v = sanitiseNav(n); setNavItems(v); void setSetting('navItems', v); };
   const goTab = (t: Tab) => { setTab(t); window.scrollTo({ top: 0 }); };
-  const openHex = (hex: string) => { setHexSeed(hex); setScanMode('hex'); goTab('scan'); };
+  const openHex = (hex: string) => { setAnalysing(null); setHexSeed(hex); setScanMode('hex'); goTab('scan'); };
+  const useInAnalysis = (item: CatalogueItem) => { setHexSeed(item.hex); setScanMode('hex'); goTab('scan'); setAnalysing(item); };
+  const saveAnalysisToCatalogue = async (hex: string) => {
+    if (!analysing) return;
+    const a = buildAnalysis(hex);
+    const r = await patchCatalogueItem(analysing.id, { analysisResult: a, softSummerScore: a.softSummerScore });
+    if (r.ok) { setAnalysing(r.item); setCatRev((x) => x + 1); say(`Saved to “${r.item.title}”: ${a.verdict}, score ${a.softSummerScore}`); } else say(r.errors[0]);
+  };
   const openSample = (s: SavedSample) => openHex(s.hex);
   const openPhotoFile = useCallback(async (f: File | null | undefined) => {
     if (!f || !f.type.startsWith('image/')) return;
@@ -302,7 +316,7 @@ export default function App() {
       </header>
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
-      <main className={`main ${tab === 'saved' && savedMode !== 'compare' ? 'main--wide' : ''}`}>
+      <main className={`main ${(tab === 'saved' && savedMode !== 'compare') || tab === 'catalogue' ? 'main--wide' : ''}`}>
         {tab === 'home' && <Home nav={navItems} onNav={updateNav} onOpen={(t) => goTab(t as Tab)} recent={samples} onCamera={startCamera} onPhoto={openPhotoFile} onHex={openHex} onItem={openSavedItem} />}
         <Suspense fallback={<p className="small muted center">Loading…</p>}>
         {tab === 'scan' && (
@@ -329,7 +343,8 @@ export default function App() {
         {tab === 'colour' && <SelfieStudio session={face} saved={analyses} signedIn={!!user} onDelete={dropAnalysis} onSaved={() => say('Analysis saved')} />}
         {tab === 'face' && <FaceStudio session={face} saved={analyses} signedIn={!!user} onDelete={dropAnalysis} onSaved={() => say('Analysis saved')}
           profile={faceProfile} onProfile={(p) => { setFaceProfile(p); setSetting('faceProfile', p); }} />}
-        {tab === 'scan' && scanMode === 'hex' && <HexAnalyser key={hexSeed} initial={hexSeed} onCopy={copy} onSave={(hex) => openSaveSheet(hex, hex, 'raw', 'manual', undefined, null, null)} />}
+        {tab === 'scan' && scanMode === 'hex' && <HexAnalyser key={hexSeed} initial={hexSeed} onCopy={copy} onSave={(hex) => openSaveSheet(hex, hex, 'raw', 'manual', undefined, null, null)} catalogue={analysing ? { item: analysing, onSave: (hex) => void saveAnalysisToCatalogue(hex), onClose: () => setAnalysing(null) } : undefined} />}
+        {tab === 'catalogue' && <Suspense fallback={null}><CatalogueTab rev={catRev} onToast={say} onUseInAnalysis={useInAnalysis} /></Suspense>}
         {tab === 'saved' && savedMode === 'colours' && (
           <ColourHistory samples={samples} compareIds={compareIds} onToggleCompare={toggleCompare} onUpdate={updateSample} onDelete={dropSample}
             onCopy={copy} onOpen={openSample} onExport={doExport} onImport={doImport}

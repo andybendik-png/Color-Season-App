@@ -18,12 +18,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from PIL import Image
 
+from worker.catalogue import router as catalogue_router
+
 Category = Literal["tops", "bottoms", "one-pieces"]  # no "outerwear": rejected with 422
 MAX_BYTES = 12 * 1024 * 1024
 WEIGHTS_DIR = os.environ.get("FASHN_WEIGHTS_DIR", "./weights")
 
 app = FastAPI(title="Color-Season Try-On Worker", version="1.0.0")
-app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["POST", "GET"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","), allow_methods=["POST", "GET", "PATCH", "DELETE"], allow_headers=["*"])
+
+app.include_router(catalogue_router)
 
 _pipeline: Any = None
 _lock = threading.Lock()
