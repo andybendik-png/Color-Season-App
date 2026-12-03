@@ -6,8 +6,8 @@
   --surface: rgba(255, 255, 255, 0.62);
   --surface-2: rgba(255, 255, 255, 0.38);
   --ink: #3f3260;
-  --ink-2: #5d5080;
-  --muted: #7d7399;
+  --ink-2: #4e4372;
+  --muted: #645b80;
   --line: rgba(91, 75, 143, 0.16);
   --accent: #5b4b8f;
   --accent-ink: #ffffff;
@@ -626,3 +626,51 @@ input[type='range'] { accent-color: #6a58a8; }
 .appbar__acct { background: linear-gradient(135deg, #6a58a8, #4b3c82); color: #fff; border-color: transparent; }
 .appbar__acct--off { background: var(--surface); color: var(--ink-2); border: 1px solid rgba(255, 255, 255, 0.7); }
 .savedbar { background: rgba(244, 232, 252, 0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-radius: 0 0 24px 24px; padding: 8px 6px; }
+
+/* ---------- Colour-judgement surfaces ----------
+   A tinted surround shifts how a colour looks (simultaneous contrast), so swatches, photos and the camera sit on
+   neutral grey, and the page gradient is washed toward white. */
+body {
+  background:
+    linear-gradient(rgba(250, 249, 252, 0.5), rgba(250, 249, 252, 0.5)),
+    radial-gradient(120% 70% at 0% 0%, var(--aurora-1) 0%, transparent 60%),
+    radial-gradient(90% 60% at 100% 25%, var(--aurora-2) 0%, transparent 65%),
+    radial-gradient(110% 70% at 100% 100%, var(--aurora-4) 0%, transparent 62%),
+    linear-gradient(160deg, var(--aurora-1) 0%, var(--aurora-2) 38%, var(--aurora-3) 72%, var(--aurora-4) 130%);
+  background-attachment: fixed;
+}
+.camera__stage { background: #7a7a7a; }
+.pe, .pe__view { background: #ececed; }
+.pe__stage { background: #808080; }
+.pgrid__btn, .swatch-big { background: #f2f2f2; }
+
+/* ---------- Home actions ---------- */
+.home__hero h2 { font-size: clamp(28px, 7.5vw, 40px); }
+.home__actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.home__act { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px; border-radius: 22px; border: 1px solid rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.75); color: var(--ink); text-align: left; cursor: pointer; box-shadow: 0 4px 14px rgba(91, 75, 143, 0.12); transition: transform .08s, box-shadow .15s; }
+.home__act:hover { box-shadow: 0 8px 22px rgba(91, 75, 143, 0.2); }
+.home__act:active { transform: scale(0.98); }
+.home__act span { font-size: 24px; line-height: 1; margin-bottom: 6px; }
+.home__act b { font: 600 17px/1.2 var(--display); }
+.home__act small { font-size: 12.5px; color: var(--ink-2); }
+.home__act--main { background: linear-gradient(135deg, #6a58a8, #4b3c82); color: #fff; border-color: transparent; box-shadow: 0 8px 22px rgba(91, 75, 143, 0.35); }
+.home__act--main small { color: rgba(255, 255, 255, 0.85); }
+.home__act:focus-within { outline: 2px solid var(--aurora-4); outline-offset: 2px; }
+.home__hex { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.home__hex input { flex: 1; min-width: 0; padding: 9px 14px; border: 1px solid rgba(255, 255, 255, 0.85); font-family: var(--mono); text-transform: uppercase; }
+.home__hexchip { flex: none; width: 34px; height: 34px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); background-color: #f2f2f2; }
+.home__recent { display: flex; gap: 10px; overflow-x: auto; padding: 2px 4px 8px; scroll-snap-type: x proximity; }
+.home__rc { flex: none; width: 84px; display: flex; flex-direction: column; gap: 4px; padding: 0; border: 0; background: none; scroll-snap-align: start; position: relative; text-align: left; }
+.home__rc img, .home__rcsw { width: 84px; height: 84px; border-radius: 18px; object-fit: cover; background: #f2f2f2; display: block; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.home__rc i { position: absolute; top: 60px; right: 6px; width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 1px 3px rgba(0, 0, 0, 0.3); }
+.home__rc small { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home__navcfg { border-radius: 22px; background: var(--surface-2); padding: 10px 14px; }
+.home__navcfg summary { cursor: pointer; font-weight: 600; color: var(--ink-2); padding: 4px 0; }
+.home__navcfg[open] { display: flex; flex-direction: column; gap: 10px; }
+.home__pinrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px 8px 14px; border-radius: 999px; background: var(--surface); }
+
+/* ---------- Drop a photo anywhere ---------- */
+.dropzone { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(63, 50, 96, 0.35); backdrop-filter: blur(4px); pointer-events: none; }
+.dropzone span { padding: 18px 26px; border-radius: 24px; background: #fff; color: var(--ink); font: 600 18px/1.2 var(--display); border: 2px dashed var(--accent); }
+label.seg__btn { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }

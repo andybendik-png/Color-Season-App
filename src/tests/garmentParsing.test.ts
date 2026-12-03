@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { conventionLabels, listGarments, pickGarment, PARSE } from '../engine/garmentParsing';
+import { conventionLabels, listGarments, pickGarment, PARSE, selfieLabels } from '../engine/garmentParsing';
 
 const W = 100, H = 100;
 /** Person-like layout: face, sweater with a hand on it, trousers below (touching the sweater), background around. */
@@ -52,5 +52,13 @@ describe('garment parsing helpers', () => {
     const items = listGarments(p, W, H);
     expect(items).toHaveLength(1);
     expect(items[0].name).toBe('Shoes');
+  });
+});
+
+describe('selfieLabels (one model for the whole app)', () => {
+  it('maps garment classes to the selfie convention used by the collage and photo reader', () => {
+    const { BG, HAT, HAIR, SUNGLASSES, UPPER, SKIRT, PANTS, DRESS, BELT, LSHOE, RSHOE, FACE, LLEG, RLEG, LARM, RARM, BAG, SCARF } = PARSE;
+    const src = Uint8Array.from([BG, HAT, HAIR, SUNGLASSES, UPPER, SKIRT, PANTS, DRESS, BELT, LSHOE, RSHOE, FACE, LLEG, RLEG, LARM, RARM, BAG, SCARF]);
+    expect(Array.from(selfieLabels(src))).toEqual([0, 5, 1, 5, 4, 4, 4, 4, 4, 4, 4, 3, 2, 2, 2, 2, 5, 4]);
   });
 });

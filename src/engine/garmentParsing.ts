@@ -1,7 +1,8 @@
+import { segmentImage } from './tryon/segformerClient';
 /**
  * Garment parsing: which pixels are which item of clothing (top, trousers, dress, ...), so the colour analysis can judge
  * ONE item at a time. Uses SegFormer-B2 "clothes" (18 classes, quantised ONNX, ~29 MB) run on-device with onnxruntime-web;
- * model + WASM are served from this app's origin. If it is not available the caller falls back to the MediaPipe mask.
+ * model + WASM are served from this app's origin and run in a Web Worker (see tryon/segformerClient).
  *
  * The pure helpers (pickGarment, listGarments) work on any 18-class label map and are unit-tested without the model.
  */
@@ -85,49 +86,27 @@ export function listGarments(parse: Uint8Array, w: number, h: number, minArea = 
   return items.sort((a, b) => b.area - a.area || a.cls - b.cls);
 }
 
-type Session = { run: (f: Record<string, unknown>) => Promise<Record<string, { data: Float32Array; dims: number[] }>>; inputNames: string[]; outputNames: string[] };
-type Ort = { InferenceSession: { create: (u: string, o: unknown) => Promise<Session> }; Tensor: new (t: string, d: Float32Array, dims: number[]) => unknown; env: { wasm: { wasmPaths: string | { wasm?: string; mjs?: string }; numThreads: number; proxy?: boolean } } };
-let sessionPromise: Promise<{ ort: Ort; s: Session }> | null = null;
-
-async function loadSession() {
-  if (!sessionPromise) {
-    sessionPromise = (async () => {
-      const base = import.meta.env.BASE_URL;
-      const modelUrl = `${base}models/segformer_b2_clothes_q.onnx`;
-      const head = await fetch(modelUrl, { method: 'HEAD' }).catch(() => null);
-      if (!head || !head.ok) throw new Error('Garment model not available in this build.');
-      const ort = (await import('onnxruntime-web/wasm')) as unknown as Ort;
-      // Load the runtime's JS glue through a blob URL (works under Vite dev, which will not import public files as modules).
-      const dir = new URL(`${base}ort-wasm/`, document.baseURI).href;
-      const glue = await fetch(`${dir}ort-wasm-simd-threaded.mjs`).then((r) => { if (!r.ok) throw new Error('ORT runtime missing'); return r.text(); });
-      ort.env.wasm.wasmPaths = { mjs: URL.createObjectURL(new Blob([glue], { type: 'text/javascript' })), wasm: `${dir}ort-wasm-simd-threaded.wasm` };
-      ort.env.wasm.numThreads = 1; // no cross-origin isolation on static hosting
-      const s = await ort.InferenceSession.create(modelUrl, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-      return { ort, s };
-    })();
-    sessionPromise.catch(() => { sessionPromise = null; });
-  }
-  return sessionPromise;
+/**
+ * 18-class label per pixel of `canvas` (same size), or null if the model is unavailable. `size` = network input side (multiple of 32).
+ * Runs in the shared SegFormer Web Worker (one model session for the whole app, cached in IndexedDB), so the UI never blocks.
+ */
+export async function parseGarments(canvas: HTMLCanvasElement, size = 384): Promise<Uint8Array | null> {
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  if (!g) return null;
+  return segmentImage(g.getImageData(0, 0, canvas.width, canvas.height), size);
 }
 
-const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
+/** Download + compile the model in the background so the first reading is fast. Safe to call many times. */
+export function warmGarmentModel() {
+  try { const c = new ImageData(32, 32); void segmentImage(c, 32); } catch { /* no worker support */ }
+}
 
-/** 18-class label per pixel of `canvas` (same size), or null if the model is unavailable. `size` = network input side (multiple of 32). */
-export async function parseGarments(canvas: HTMLCanvasElement, size = 384): Promise<Uint8Array | null> {
-  try {
-    const { ort, s } = await loadSession();
-    const t = document.createElement('canvas'); t.width = size; t.height = size;
-    const g = t.getContext('2d', { willReadFrequently: true });
-    if (!g) return null;
-    g.drawImage(canvas, 0, 0, size, size);
-    const px = g.getImageData(0, 0, size, size).data, n = size * size, input = new Float32Array(3 * n);
-    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) input[c * n + i] = (px[i * 4 + c] / 255 - MEAN[c]) / STD[c];
-    const res = await s.run({ [s.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, size, size]) });
-    const logits = res[s.outputNames[0]], [, nc, lh, lw] = logits.dims, d = logits.data, W = canvas.width, H = canvas.height;
-    const low = new Uint8Array(lh * lw);
-    for (let i = 0; i < lh * lw; i++) { let b = 0, bv = -Infinity; for (let c = 0; c < nc; c++) { const v = d[c * lh * lw + i]; if (v > bv) { bv = v; b = c; } } low[i] = b; }
-    const out = new Uint8Array(W * H);
-    for (let y = 0; y < H; y++) { const sy = Math.min(lh - 1, Math.floor((y / H) * lh)); for (let x = 0; x < W; x++) out[y * W + x] = low[sy * lw + Math.min(lw - 1, Math.floor((x / W) * lw))]; }
-    return out;
-  } catch (e) { console.warn('Garment parsing unavailable:', e); return null; }
+/** Selfie-style labels (0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 accessories) from a garment map. */
+export function selfieLabels(parse: Uint8Array): Uint8Array {
+  const out = new Uint8Array(parse.length);
+  for (let k = 0; k < parse.length; k++) {
+    const c = parse[k];
+    out[k] = c === PARSE.HAIR ? 1 : c === PARSE.FACE ? 3 : SKIN.has(c) ? 2 : c === PARSE.HAT || c === PARSE.SUNGLASSES || c === PARSE.BAG ? 5 : GARMENT.has(c) ? 4 : 0;
+  }
+  return out;
 }

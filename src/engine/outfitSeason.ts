@@ -19,6 +19,8 @@ export const OUTFIT_CONFIG = {
   maxPixels: 3000,       // pixels sampled for clustering
   k: 4,                  // max colour clusters
   mergeDE: 6,            // clusters closer than this (CIE76) are one colour
+  shadeAB: 14,           // clusters this close in a*b* and within shadeL in L* are one colour in light and shade
+  shadeL: 40,            //   (453-garment benchmark: season agreement 65% -> 76%; black vs white stays two colours)
   minShare: 0.05,        // clusters below this share are noise (button, seam)
   trim: 0.04,            // share of darkest / brightest pixels dropped (deep shadow, specular)
   temperature: 3.5,      // softmax temperature in ranking-distance units
@@ -169,7 +171,7 @@ function clusterPixels(all: Px[]): { members: Px[]; share: number }[] {
   const parent = cen.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < cen.length; i++) for (let j = i + 1; j < cen.length; j++) {
-    if (Math.hypot(cen[i][0] - cen[j][0], cen[i][1] - cen[j][1], cen[i][2] - cen[j][2]) < C.mergeDE) parent[find(j)] = find(i);
+    if (Math.hypot(cen[i][0] - cen[j][0], cen[i][1] - cen[j][1], cen[i][2] - cen[j][2]) < C.mergeDE || (Math.hypot(cen[i][1] - cen[j][1], cen[i][2] - cen[j][2]) < C.shadeAB && Math.abs(cen[i][0] - cen[j][0]) < C.shadeL)) parent[find(j)] = find(i);
   }
   const groups = new Map<number, Px[]>();
   px.forEach((p, n) => { const g = find(asg[n]); (groups.get(g) ?? groups.set(g, []).get(g)!).push(p); });

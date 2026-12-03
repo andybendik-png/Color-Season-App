@@ -79,3 +79,13 @@ describe('outfit season', () => {
     expect(Object.values(m.shares).reduce((t, v) => t + v, 0)).toBeCloseTo(1, 5);
   });
 });
+
+describe('shading merge', () => {
+  const run = (a: [number, number, number], b: [number, number, number]) => {
+    const w = 40, h = 40, d = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) { const c = (i % w) < 20 ? a : b; d.set([...c, 255], i * 4); }
+    return outfitSeason(d, w, h, null, { cx: 20, cy: 20, r: 30 })!;
+  };
+  it('a lit and a shaded side of one fabric are one colour', () => { expect(run([90, 120, 170], [60, 82, 120]).clusters).toHaveLength(1); });
+  it('black and white stripes stay two colours', () => { expect(run([20, 20, 20], [240, 240, 240]).clusters).toHaveLength(2); });
+});

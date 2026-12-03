@@ -1,3 +1,4 @@
+import { warmGarmentModel } from '../engine/garmentParsing';
 import { useEffect, useRef, useState } from 'react';
 import type { CameraApi } from '../hooks/useCamera';
 import { useColourSampling, samplePoint } from '../hooks/useColourSampling';
@@ -32,9 +33,11 @@ interface Props {
   onOutfit?: (o: OutfitSeason | null) => void;
   /** User's correction + whether the automatic lighting fix may run. */
   outfitLighting?: { settings: CorrectionSettings | null; auto: boolean };
+  /** Open a photo from the device instead of the live camera. */
+  onPhoto?: (f: File | undefined) => void;
 }
 
-export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled, onOutfit, outfitLighting }: Props) {
+export function CameraView({ camera, onSample, radius, onRadius, compact, previewHex, seasonChip, captureRef, onCapture, captureDisabled, onOutfit, outfitLighting, onPhoto }: Props) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
   const frozenRef = useRef<HTMLCanvasElement | null>(null);
   const outfitCache = useRef<OutfitCache | null>(null); // parsing of the frozen frame, reused while the circle moves
@@ -57,6 +60,16 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
 
   useEffect(() => { if (sample && !frozen) onSample({ ...sample, source: 'camera' }); }, [sample, frozen, onSample]);
   useEffect(() => { if (!live) { setFrozen(false); setPick(null); } }, [live]);
+  // Start straight away when camera access was already granted (no prompt, no extra tap).
+  useEffect(() => {
+    if (camera.state !== 'idle' || camera.error) return;
+    let dead = false;
+    navigator.permissions?.query({ name: 'camera' as PermissionName }).then((p) => { if (!dead && p.state === 'granted') void camera.start('environment'); }).catch(() => undefined);
+    return () => { dead = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Fetch + compile the garment model as soon as the camera is on, so item readings appear quickly.
+  useEffect(() => { if (live && onOutfit) warmGarmentModel(); }, [live, onOutfit]);
 
 
   // Whole-outfit season: re-estimated about once a second (live) or when the picked point moves (frozen).
@@ -176,7 +189,9 @@ export function CameraView({ camera, onSample, radius, onRadius, compact, previe
                 <div className="row gap">
                   <button className="btn btn--primary" onClick={() => camera.start('environment')}>Start camera</button>
                   <button className="btn" onClick={() => camera.start('user')}>Selfie camera</button>
+                  {onPhoto && <label className="btn">Upload photo<input type="file" accept="image/*" hidden onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ''; }} /></label>}
                 </div>
+                <p className="camera__ph-sub">Tip: you can also paste or drop a photo anywhere.</p>
                 {camera.error && <p className="camera__error" role="alert">{camera.error}</p>}
               </>
             )}

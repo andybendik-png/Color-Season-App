@@ -1,3 +1,4 @@
+import { warmGarmentModel } from '../engine/garmentParsing';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyCorrection, IDENTITY_CORRECTION, type CorrectionSettings } from '../engine/colourCorrection';
 import { srgbToHex, hexToSrgb } from '../engine/colourConversion';
@@ -41,6 +42,7 @@ const clampView = (v: View): View => {
 
 /** Move the colour picker on a saved or uploaded photo (with zoom), judge it against a season, and match the colour to reality. */
 export function PhotoEditor({ people, sample, photo, initialPick, profiles, activeId, defaultTarget, onDefaultTarget, onSave, onClose }: Props) {
+  useEffect(() => { warmGarmentModel(); }, []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);

@@ -82,7 +82,7 @@ Whichever you choose: face photos are biometric-adjacent personal data. Keep the
 - **Data:** `SavedAnalysis` gained optional `pose`, `proportions` and `browOverrides` fields inside the existing `analyses` collection. No new Firestore collection.
 - **Tested** on one real photo (woman, hair back, tilted, turned head, smiling), a fringe and a beard painted into that photo, synthetic faces (including a low fringe and a grey beard), and 6 sample photos for eye spacing. 123 unit tests pass.
 - **Eye-spacing threshold:** the gap-to-eye ratio ran 1.17–1.38 across the sample photos, because the mesh's eye corners sit inside the true corners and real gaps are usually wider than the canon. "Balanced" is therefore centred on 1.22; wide-set means > 1.45 and close-set < 0.98. **Not tested** on a real iPhone selfie or on a range of hair and skin colours. Hairline and beard detection use colour edges, so hair close in colour to the skin or blurred edges need manual dragging.
-- **Possible upgrade:** the MediaPipe multiclass selfie segmenter (hair / face-skin) for hairline and beard. Use the CPU delegate only; the GPU delegate scrambles categories on iOS Safari.
+- Hair / face-skin labels now come from the SegFormer garment parser (`selfieLabels`); the MediaPipe multiclass selfie model was removed.
 
 ## 5. Known gaps / next steps
 1. Test everything in section 2 on a real iPhone.
@@ -101,3 +101,32 @@ src/cloud/       Firebase auth + Firestore sync (lazy-loaded)
 src/tests/       vitest suites
 scripts/         copy-assets.mjs (MediaPipe WASM → public/)
 ```
+
+## Model benchmark (Dec 2026)
+
+One segmentation model for the whole app: SegFormer-B2 clothes (quantised ONNX), run in a Web Worker (`tryon/segformer.worker.ts`).
+Input is 512 px for still photos and 384 px for the live camera. The MediaPipe selfie_multiclass model was removed.
+
+Segmentation: 200 human-parsing photos, 453 recoloured garments, garment-class mIoU, single-thread WASM. These photos are in the models' training set, so the absolute scores are optimistic; the ranking is what matters.
+
+| Model @ input | mIoU | ms/img |
+|---|---|---|
+| B0 q @384 | 0.633 | 191 |
+| B0 fp32 @512 | 0.682 | 369 |
+| B2 q @384 (live) | 0.777 | 975 |
+| B2 fp16 @384 | 0.794 | 1192 |
+| B2 q @512 (stills) | **0.811** | 1868 |
+
+Colour extraction (B2 @512 masks; season agreement with the true colour's top season, using `analyseColour`):
+
+| Method | Median ΔE00 | Season agreement |
+|---|---|---|
+| plain trimmed median | 0.96 | 80.8% |
+| outfit clusters, old merge | 2.36 | 65.1% |
+| outfit clusters + shading merge (`shadeAB` 14, `shadeL` 40) | 0.78 | 76.3% |
+| garmentReading, old | 3.05 | 62.2% |
+| garmentReading + shading merge | 1.12 | 74.3% |
+
+The plain median wins on solid garments, but it averages prints into mud, so the cluster methods stay, with the shading merge.
+
+Season classifier: leave-one-out on the 637 reference colours. `analyseColour` (ΔE00 3-NN + fit) scores 34.5% top-1, 79.3% top-3 and 85.6% warm/cool. The OKLCH gates as a classifier score 21.7% / 56.0% / 69.2%. Parameter sweeps found nothing better than noise. `analyseColour` stays the classifier everywhere; the gates only generate and filter colours.

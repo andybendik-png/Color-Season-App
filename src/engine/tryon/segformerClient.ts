@@ -18,7 +18,8 @@ export async function segmentImage(img: ImageData, size = 384): Promise<Uint8Arr
     const id = ++seq, copy = new Uint8ClampedArray(img.data);
     const r = await new Promise<{ low?: Uint8Array; lw?: number; lh?: number; error?: string }>((res) => {
       waiting.set(id, res);
-      worker!.postMessage({ id, base: import.meta.env.BASE_URL, pixels: copy, w: img.width, h: img.height, size }, [copy.buffer]);
+      // Absolute base: with base './' a relative path would resolve against the worker's own /assets/ URL.
+      worker!.postMessage({ id, base: new URL(import.meta.env.BASE_URL, document.baseURI).href, pixels: copy, w: img.width, h: img.height, size }, [copy.buffer]);
     });
     if (r.error || !r.low) { console.warn('SegFormer unavailable:', r.error); return null; }
     return upsampleLabels(r.low, r.lw!, r.lh!, img.width, img.height);
