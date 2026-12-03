@@ -1,27 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { SaveSheet, type SaveDraft } from './components/SaveSheet';
 import { useCamera } from './hooks/useCamera';
 import { CameraView, type CaptureShot, type CurrentSample, SIZE_RADIUS, type SizeKey } from './components/CameraView';
 import { ColourResult } from './components/ColourResult';
 import { SeasonRanking } from './components/SeasonRanking';
-import { CalibrationPanel } from './components/CalibrationPanel';
-import { ShopTab } from './components/ShopTab';
 import { listShop, putShop, type ShopProduct } from './storage/shopStore';
 import { ColourHistory } from './components/ColourHistory';
-import { ColourComparison } from './components/ColourComparison';
-import { PhotoEditor } from './components/PhotoEditor';
-import { ColourCollage } from './components/ColourCollage';
 import type { TargetChoice } from './components/SeasonTargetSelect';
 import type { GalleryView } from './components/ColourHistory';
 import { imageFileToDataUrl } from './engine/sampleFields';
 import { HexAnalyser } from './components/HexAnalyser';
-import { InfoPanel } from './components/InfoPanel';
-import { TryOnStudio } from './components/TryOnStudio';
-import { SelfieStudio } from './components/SelfieStudio';
-import { FaceStudio } from './components/FaceStudio';
 import { useFaceSession } from './hooks/useFaceSession';
 import { DEFAULT_PROFILE, type FaceProfile } from './engine/faceStyling';
-import { AccountPanel } from './components/AccountPanel';
 import { cloudConfigured, pushAnalysis, pushProfile, pushSample, removeAnalysis, removeProfile as removeCloudProfile, removeSample, watchUser, type CloudUser } from './cloud/cloud';
 import { syncAll } from './cloud/sync';
 import { deleteAnalysis, listAnalyses, putAnalysis, type SavedAnalysis } from './storage/analyses';
@@ -33,6 +23,18 @@ import { deleteProfile, listProfiles, newProfile, saveProfile, type CalibrationP
 import { deleteSample, exportAll, importAll, listSamples, putSample, type ItemCategory, type PhotoPick, type SavedSample } from './storage/colourHistory';
 import { getSetting, setSetting, uid } from './storage/database';
 import { Home, DEFAULT_NAV, sanitiseNav } from './components/Home';
+
+// Heavy screens load on first use, so the first paint only ships the scanner.
+const ShopTab = lazy(() => import('./components/ShopTab').then((m) => ({ default: m.ShopTab })));
+const ColourComparison = lazy(() => import('./components/ColourComparison').then((m) => ({ default: m.ColourComparison })));
+const PhotoEditor = lazy(() => import('./components/PhotoEditor').then((m) => ({ default: m.PhotoEditor })));
+const ColourCollage = lazy(() => import('./components/ColourCollage').then((m) => ({ default: m.ColourCollage })));
+const InfoPanel = lazy(() => import('./components/InfoPanel').then((m) => ({ default: m.InfoPanel })));
+const TryOnStudio = lazy(() => import('./components/TryOnStudio').then((m) => ({ default: m.TryOnStudio })));
+const SelfieStudio = lazy(() => import('./components/SelfieStudio').then((m) => ({ default: m.SelfieStudio })));
+const FaceStudio = lazy(() => import('./components/FaceStudio').then((m) => ({ default: m.FaceStudio })));
+const AccountPanel = lazy(() => import('./components/AccountPanel').then((m) => ({ default: m.AccountPanel })));
+const CalibrationPanel = lazy(() => import('./components/CalibrationPanel').then((m) => ({ default: m.CalibrationPanel })));
 
 // Home is always in the navigation; the other items are chosen by the user on Home (persisted in settings 'navItems'). Related tools live as segments inside a tab.
 type Tab = 'home' | 'scan' | 'colour' | 'face' | 'saved' | 'tryon' | 'info';
@@ -259,6 +261,27 @@ export default function App() {
   const goTab = (t: Tab) => { setTab(t); window.scrollTo({ top: 0 }); };
   const openHex = (hex: string) => { setHexSeed(hex); setScanMode('hex'); goTab('scan'); };
   const openSample = (s: SavedSample) => openHex(s.hex);
+  const openPhotoFile = useCallback(async (f: File | null | undefined) => {
+    if (!f || !f.type.startsWith('image/')) return;
+    try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); }
+  }, [say]);
+  const openSavedItem = (s: SavedSample) => (s.photo ? setEditor({ sample: s, photo: s.photo }) : openHex(s.hex));
+  const startCamera = () => { setScanMode('camera'); goTab('scan'); if (camera.state !== 'live') void camera.start('environment'); };
+  // Paste (Ctrl/Cmd+V) or drop an image anywhere to read its garments.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    const img = (dt: DataTransfer | null) => Array.from(dt?.files ?? []).find((f) => f.type.startsWith('image/'));
+    const onPaste = (e: ClipboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const f = img(e.clipboardData); if (f) { e.preventDefault(); void openPhotoFile(f); }
+    };
+    const onOver = (e: DragEvent) => { if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) { e.preventDefault(); setDragging(true); } };
+    const onLeave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false); };
+    const onDrop = (e: DragEvent) => { setDragging(false); const f = img(e.dataTransfer); if (f) { e.preventDefault(); void openPhotoFile(f); } };
+    window.addEventListener('paste', onPaste); window.addEventListener('dragover', onOver); window.addEventListener('dragleave', onLeave); window.addEventListener('drop', onDrop);
+    return () => { window.removeEventListener('paste', onPaste); window.removeEventListener('dragover', onOver); window.removeEventListener('dragleave', onLeave); window.removeEventListener('drop', onDrop); };
+  }, [openPhotoFile]);
 
   const modeSeg = (
     <div className="seg seg--mode" role="group" aria-label="Saved view">
@@ -280,17 +303,19 @@ export default function App() {
       {!storageOk && <p className="banner">Local storage is unavailable (private browsing?). Samples and profiles will not be kept.</p>}
 
       <main className={`main ${tab === 'saved' && savedMode !== 'compare' ? 'main--wide' : ''}`}>
-        {tab === 'home' && <Home nav={navItems} onNav={updateNav} onOpen={(t) => goTab(t as Tab)} />}
+        {tab === 'home' && <Home nav={navItems} onNav={updateNav} onOpen={(t) => goTab(t as Tab)} recent={samples} onCamera={startCamera} onPhoto={openPhotoFile} onHex={openHex} onItem={openSavedItem} />}
+        <Suspense fallback={<p className="small muted center">Loading…</p>}>
         {tab === 'scan' && (
           <div className="seg seg--top" role="group" aria-label="Scan mode">
             <button className={`seg__btn ${scanMode === 'camera' ? 'is-on' : ''}`} onClick={() => setScanMode('camera')}>Camera</button>
             <button className={`seg__btn ${scanMode === 'hex' ? 'is-on' : ''}`} onClick={() => setScanMode('hex')}>HEX code</button>
             <button className={`seg__btn ${scanMode === 'calibrate' ? 'is-on' : ''}`} onClick={() => setScanMode('calibrate')}>Calibrate</button>
+            <label className="seg__btn">Photo<input type="file" accept="image/*" hidden onChange={(e) => { void openPhotoFile(e.target.files?.[0]); e.target.value = ''; }} /></label>
           </div>
         )}
         {tab === 'scan' && scanMode === 'camera' && (
           <>
-            <CameraView camera={camera} onSample={onSample} onOutfit={setOutfit} outfitLighting={outfitLighting} radius={radius} onRadius={(r) => { setRadius(r); setSetting('radiusPx', r); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} />
+            <CameraView camera={camera} onSample={onSample} onOutfit={setOutfit} outfitLighting={outfitLighting} radius={radius} onRadius={(r) => { setRadius(r); setSetting('radiusPx', r); }} previewHex={measured?.usedHex} seasonChip={seasonChip} captureRef={captureRef} onCapture={saveCurrent} captureDisabled={!measured} onPhoto={openPhotoFile} />
             {measured ? (
               <>
                 <ColourResult analysis={measured.analysis} rawHex={measured.rawHex} correctedHex={measured.correctedHex} basis={basis}
@@ -311,7 +336,7 @@ export default function App() {
             lead={modeSeg} onToast={say} people={analyses} defaultTarget={defaultTarget} onDefaultTarget={changeDefaultTarget}
             view={galleryView} onView={(v) => { setGalleryView(v); setSetting('galleryView', v); }} onGenerate={setCollage}
             onEditPhoto={(s) => s.photo && setEditor({ sample: s, photo: s.photo })}
-            onUploadPhoto={async (f) => { try { setEditor({ sample: null, photo: await imageFileToDataUrl(f) }); } catch { say('Could not read that image'); } }} />
+            onUploadPhoto={openPhotoFile} />
         )}
         {tab === 'saved' && savedMode === 'shop' && <ShopTab rev={shopRev} lead={modeSeg} onToast={say} onAdjust={(p) => setEditor({ sample: null, photo: p.img, pick: p.pick, shopId: p.id })} onSaveColour={(p) => openSaveSheet(p.hex, p.hex, 'raw', 'manual', undefined, null, p.img)} savedIds={savedIds} onSaveMany={saveShopMany} />}
         {tab === 'saved' && savedMode === 'compare' && <div className="savedbar">{modeSeg}</div>}
@@ -325,7 +350,9 @@ export default function App() {
         )}
         {tab === 'tryon' && <TryOnStudio />}
         {tab === 'info' && <InfoPanel onAnalyse={openHex} />}
+        </Suspense>
       </main>
+      {dragging && <div className="dropzone" aria-hidden><span>Drop a photo to read its colours</span></div>}
 
       {toast && <div className="toast" role="status">{toast}</div>}
       {pending && (
@@ -338,6 +365,7 @@ export default function App() {
               { name: v.name, photo: v.includePhoto ? p.draft.photo : null, category: v.category, notes: v.notes, camera: p.camera, pick: p.pick });
           }} />
       )}
+      <Suspense fallback={null}>
       {editor && (
         <PhotoEditor people={analyses} sample={editor.sample} photo={editor.photo} initialPick={editor.pick} profiles={profiles} activeId={activeId}
           defaultTarget={defaultTarget} onDefaultTarget={(t) => { changeDefaultTarget(t); say('Default saved'); }} onClose={() => setEditor(null)}
@@ -369,6 +397,7 @@ export default function App() {
           try { for (const m of made) { await putSample(m); cloud(() => pushSample(m)); } setSamples((x) => [...made.reverse(), ...x]); say(`Saved ${made.length} ${made.length === 1 ? 'colour' : 'colours'}`); } catch { say('Could not save — storage unavailable'); }
         }} />}
       {accountOpen && <AccountPanel user={user} syncing={syncing} lastSync={lastSync} onSync={doSync} onClose={() => setAccountOpen(false)} />}
+      </Suspense>
 
       <nav className="tabbar" aria-label="Sections">
         {TABS.filter((t) => t.id === 'home' || navItems.includes(t.id)).map((t) => (

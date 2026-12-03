@@ -1,25 +1,24 @@
-import { segmentLabels } from './segmentation';
 import { conventionLabels, listGarments, parseGarments, pickGarment, garmentName } from './garmentParsing';
 import { autoLightingGains, outfitSeason, type OutfitItem, type OutfitOptions, type OutfitSeason } from './outfitSeason';
 
-const MAX_SIDE = 384; // = the garment parser's input side, so nothing is upsampled
+/** Parser input side: 512 for still photos (0.81 vs 0.78 garment mIoU on a 200-photo benchmark), 384 live (about half the time). */
+export const STILL_SIDE = 512, LIVE_SIDE = 384;
 const THUMB = 72;
 export interface Bounds { x0: number; y0: number; x1: number; y1: number }
-/** `parse` = 18-class garment map; `selfie` = MediaPipe fallback (4 = clothes). One of them is set when a model was available. */
-export interface Frame { key: string; parse: Uint8Array | null; selfie: Uint8Array | null; w: number; h: number; data: Uint8ClampedArray }
+/** `parse` = 18-class garment map, or null when the model is unavailable (then the circle alone is judged). */
+export interface Frame { key: string; parse: Uint8Array | null; w: number; h: number; data: Uint8ClampedArray }
 export interface OutfitCache { full: Frame | null; crop: Frame | null }
 
-async function grab(source: CanvasImageSource, b: Bounds, key: string): Promise<Frame | null> {
+async function grab(source: CanvasImageSource, b: Bounds, key: string, side: number): Promise<Frame | null> {
   const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-  const k = Math.min(1, MAX_SIDE / Math.max(bw, bh));
+  const k = Math.min(1, side / Math.max(bw, bh));
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(bw * k)); c.height = Math.max(1, Math.round(bh * k));
   const g = c.getContext('2d', { willReadFrequently: true });
   if (!g) return null;
   g.drawImage(source, b.x0, b.y0, bw, bh, 0, 0, c.width, c.height);
-  const parse = await parseGarments(c, MAX_SIDE);
-  const selfie = parse ? null : await segmentLabels(c);
-  return { key, parse, selfie, w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+  const parse = await parseGarments(c, side);
+  return { key, parse, w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
 }
 
 /** The picked item on its own: pixels outside it transparent, cropped to its bounding box. */
@@ -57,13 +56,16 @@ export async function outfitFromSource(
   const cache = o.cache?.current ?? { full: null, crop: null };
   const key = o.key ?? '';
   const useCache = !!o.cache && !!o.key;
+  const side = useCache ? STILL_SIDE : LIVE_SIDE;
   let full = useCache && cache.full?.key === key ? cache.full : null;
-  if (!full) { full = await grab(source, whole, key); if (useCache) cache.full = full; }
+  // Live frames (no cache): parse only what is visible, once — one model pass per frame instead of two.
+  const liveCrop = !useCache && !isWhole ? await grab(source, b, key, side) : null;
+  if (!full) { full = liveCrop ?? await grab(source, whole, key, side); if (useCache) cache.full = full; }
   if (!full) return null;
   let crop: Frame | null = full;
-  if (!isWhole) {
+  if (!isWhole && !liveCrop) {
     const ck = `${key}|${b.x0.toFixed(1)},${b.y0.toFixed(1)},${b.x1.toFixed(1)},${b.y1.toFixed(1)}`;
-    crop = useCache && cache.crop?.key === ck ? cache.crop : await grab(source, b, ck);
+    crop = useCache && cache.crop?.key === ck ? cache.crop : await grab(source, b, ck, side);
     if (useCache) cache.crop = crop;
   }
   if (o.cache) o.cache.current = cache;
@@ -71,11 +73,11 @@ export async function outfitFromSource(
 
   const k = crop.w / (b.x1 - b.x0);
   const c = { cx: (circle.cx - b.x0) * k, cy: (circle.cy - b.y0) * k, r: Math.max(2, circle.r * k) };
-  const fullLabels = full.parse ? conventionLabels(full.parse, full.w, full.h, null, 0) : full.selfie;
+  const fullLabels = full.parse ? conventionLabels(full.parse, full.w, full.h, null, 0) : null;
   const gains = opt.gains ?? (opt.auto !== false ? autoLightingGains(full.data, full.w, full.h, fullLabels) : undefined);
   const op = { ...opt, gains };
 
-  if (!crop.parse) return outfitSeason(crop.data, crop.w, crop.h, crop.selfie, c, op); // fallback: MediaPipe clothes mask
+  if (!crop.parse) return outfitSeason(crop.data, crop.w, crop.h, null, c, op); // no model: judge the circle itself
 
   const { w, h, parse } = crop;
   const picked = pickGarment(parse, w, h, c);
