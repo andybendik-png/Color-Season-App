@@ -1,7 +1,7 @@
 /** Minimal promise wrapper around IndexedDB. All data stays on the device. */
 const DB_NAME = 'soft-summer-scanner';
-const DB_VERSION = 3;
-export type StoreName = 'samples' | 'profiles' | 'settings' | 'analyses' | 'garments' | 'twins' | 'renders' | 'models';
+const DB_VERSION = 4;
+export type StoreName = 'samples' | 'profiles' | 'settings' | 'analyses' | 'garments' | 'twins' | 'renders' | 'models' | 'catalogue';
 
 let dbp: Promise<IDBDatabase> | null = null;
 function open(): Promise<IDBDatabase> {
@@ -15,7 +15,7 @@ function open(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('profiles')) db.createObjectStore('profiles', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
       if (!db.objectStoreNames.contains('analyses')) db.createObjectStore('analyses', { keyPath: 'id' });
-      for (const n of ['garments', 'twins', 'renders', 'models']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
+      for (const n of ['garments', 'twins', 'renders', 'models', 'catalogue']) if (!db.objectStoreNames.contains(n)) db.createObjectStore(n, { keyPath: 'id' });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);

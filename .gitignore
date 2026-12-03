@@ -7,3 +7,5 @@ tsconfig.tsbuildinfo
 public/ort-wasm
 __pycache__/
 .pytest_cache/
+.env
+catalogue.db

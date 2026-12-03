@@ -7,10 +7,11 @@ export const HOME_ITEMS: HomeItem[] = [
   { id: 'colour', label: 'My colours', icon: '◐', blurb: 'Selfie analysis and your season' },
   { id: 'face', label: 'Face', icon: '☺', blurb: 'Face, brow and proportion studio' },
   { id: 'saved', label: 'Saved', icon: '▦', blurb: 'Saved colours, comparison and shop' },
+  { id: 'catalogue', label: 'Catalogue', icon: '♡', blurb: 'Wish list of clothes to buy, with Grok bot finds' },
   { id: 'tryon', label: 'Try-On', icon: '✦', blurb: 'Virtual try-on and lighting studio' },
   { id: 'info', label: 'Guide', icon: 'i', blurb: 'How the colour engine works' },
 ];
-export const DEFAULT_NAV = ['scan', 'colour', 'face', 'saved'];
+export const DEFAULT_NAV = ['scan', 'colour', 'face', 'saved', 'catalogue'];
 export const MAX_NAV = 5;
 const ids = new Set(HOME_ITEMS.map((h) => h.id));
 /** Keep only known items, no duplicates, in canonical order, at most MAX_NAV. */
